@@ -6,13 +6,12 @@ import {
   DEX_GITHUB_SECRET_BETA,
   DEX_GITHUB_SECRET_PROD,
   DEX_PROD,
-  GITHUB_TOKEN,
   IMAGE,
   SSH_PRIVATE_KEY,
   TARGET,
 } from './config';
 import * as M from './models';
-import { betaTest, prodTest, test } from './steps';
+import { betaTest, imageTest, prodTest, source, test } from './steps';
 
 // The chart's `auth` value: the pipeline's `auth`, replaced by the target's own when it sets one, and
 // the stage's GitHub OAuth app for the bundled Dex (dex.github). Each deploy reads only its own stage's.
@@ -35,12 +34,6 @@ const deploy = (stage: keyof typeof DEX, target: { auth: ConfigRef }) =>
 const describeDeploy = (stage: string) =>
   `Deploys this run's image to the ${stage} target with Helm and checks its health.`;
 
-const source = steps.gitHubSource({
-  name: 'source',
-  description: 'Fetches the pushed commit from GitHub.',
-  token: GITHUB_TOKEN,
-});
-
 const build = steps.imageBuild({
   name: 'build',
   description: 'Builds the app image (API + SPA) with kaniko and pushes it.',
@@ -53,12 +46,12 @@ const build = steps.imageBuild({
 let app = pipeline({
   name: 'Olve.WebKVM',
   description:
-    'Build with kaniko and run `tools/check.sh --full`, deploy to beta with Helm and run the API test suite against it, then deploy the same image to prod and smoke-test that read-only. deployTo=beta stops after beta.',
+    'Build with kaniko, run `tools/check.sh --full` and the API test suite against the AOT binary, deploy to beta with Helm and run the API test suite against it, then deploy the same image to prod and smoke-test that read-only. deployTo=beta stops after beta.',
   input: M.DeployRequest,
 })
   .onPush((e) => ({ repo: e.repository.full_name, sha: e.after, deployTo: 'prod' }))
   .stage([source, (from) => ({ repo: from.input.repo, sha: from.input.sha })])
-  .stage(build, test)
+  .stage(build, test, imageTest)
   .select(TARGET.beta, {
     ssh: (p, beta) =>
       p.stage(
@@ -106,5 +99,7 @@ let app = pipeline({
       })
       .stage([prodTest, (from) => ({ release: from['deploy-prod'] })]),
   );
+
+export { ci } from './ci';
 
 export default app;

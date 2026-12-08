@@ -55,8 +55,8 @@ against the upstream branch, blocking the push on a failure.
 ## Deploy
 
 `.pipelines/pipeline.ts` on Olve.Pipelines (pipeline "Olve.WebKVM"): every push to `main` builds,
-runs `tools/check.sh --full`, deploys beta, runs the API tests there, then deploys prod and smoke-tests it
-read-only. The chart is ClusterIP-only; routes are registered in `Olve.Homelab`. Load the
+runs `tools/check.sh --full` and the API tests against the AOT binary, deploys beta, runs the API tests there, then
+deploys prod and smoke-tests it read-only. A pull request gets the same checks (`ci`), deploying nothing. The chart is ClusterIP-only; routes are registered in `Olve.Homelab`. Load the
 `ovea-olve-pipelines` skill before changing `.pipelines/` or running any `pl` command. Start `pl wait` in the
 background and keep working; when reporting a push, name the run that carries it and its state.
 

@@ -279,12 +279,17 @@ Load the `ovea-olve-pipelines` skill before changing `.pipelines/` or running `p
 with `pl dev describe`.
 
 1. `source` (the pushed commit), then `build` (kaniko, base images through the homelab pull-through
-   caches) ∥ `test` (`tools/check.sh --full`).
+   caches) ∥ `test` (`tools/check.sh --full`) ∥ `image-test` (`tools/api-image.sh --native`: the API suite
+   against the AOT binary, with presses, fake devices and the ESPHome driver against fake XIAOs; the chiseled image
+   itself first runs on beta).
 2. `deploy-beta` (Helm, `apps-beta`) → `beta-test`: the whole API test suite against beta's in-cluster
    Service with beta's machine token (`BETA_TOKEN`), that beta's Dex answers discovery with the issuer
    the SPA is given, and the SPA.
 3. `deploy-prod` (`apps`) → `prod-test`: read-only smoke test (`/health`, `/api/auth-config`,
    the SPA, and an anonymous read and write of the switch API answering 401).
+
+A pull request gets `ci` (`.pipelines/ci.ts`): `source`, then `test` ∥ `image-test`, deploying nothing; its
+result is the pull request's `olve/ci` status.
 
 Any failure stops the run before prod; `deployTo=beta` stops after beta. Secrets are by name only
 (`GITHUB_TOKEN`, `SSH_PRIVATE_KEY`, `BETA_TOKEN`, `DEX_GITHUB_SECRET_BETA`, `DEX_GITHUB_SECRET_PROD`, set with

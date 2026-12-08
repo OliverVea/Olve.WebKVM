@@ -10,10 +10,15 @@ export const DOTNET_ENV = {
   DOTNET_CLI_TELEMETRY_OPTOUT: '1',
 };
 
-/** Bun (the contract and the frontend) in the .NET SDK image, pinned to the version the repo's lockfiles were made with. */
-export async function installBun(ctx: Ctx) {
-  await ctx.sh('apt-get update -qq && apt-get install -y -qq unzip >/dev/null');
+/** Bun (the contract and the frontend), pinned to the version the repo's lockfiles were made with, and any other apt `packages` the step needs. */
+export async function installBun(ctx: Ctx, ...packages: string[]) {
+  await ctx.sh(
+    `apt-get update -qq && apt-get install -y -qq unzip ${packages.join(' ')} >/dev/null`,
+  );
   await ctx.sh(
     'curl -fsSL https://bun.sh/install | BUN_INSTALL=/usr/local bash -s bun-v1.4.3',
   );
 }
+
+/** What the Dockerfile's build stage adds to the SDK image for Native AOT. */
+export const AOT_PACKAGES = ['clang', 'zlib1g-dev'];

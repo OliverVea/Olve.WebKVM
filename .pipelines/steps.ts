@@ -5,10 +5,17 @@ import {
   serviceUrl,
   Source,
   step,
+  steps,
 } from '@olivervea/pipelines';
-import { AUTH, BETA_TOKEN, TARGET } from './config';
+import { AUTH, BETA_TOKEN, GITHUB_TOKEN, TARGET } from './config';
 import { checkDex, smokeTest, waitHealthy } from './lib/smoke';
-import { DOTNET_ENV, DOTNET_SDK_IMAGE, installBun } from './lib/toolchain';
+import { AOT_PACKAGES, DOTNET_ENV, DOTNET_SDK_IMAGE, installBun } from './lib/toolchain';
+
+export const source = steps.gitHubSource({
+  name: 'source',
+  description: 'Fetches the pushed commit from GitHub.',
+  token: GITHUB_TOKEN,
+});
 
 export const test = implement(
   step({
@@ -24,6 +31,28 @@ export const test = implement(
     await installBun(ctx);
     await ctx.exec(['bash', 'tools/check.sh', '--full'], { cwd: tree, env: DOTNET_ENV });
     ctx.log('checks passed');
+  },
+);
+
+// The AOT check before beta: a step pod has no Docker, so the script publishes the binary as the Dockerfile does and
+// runs it here. It doesn't run the chiseled image itself; beta-test does.
+export const imageTest = implement(
+  step({
+    name: 'image-test',
+    description:
+      'Publishes the Native AOT binary as the Dockerfile does, with the SPA in its wwwroot, and runs the whole API suite against it (`tools/api-image.sh --native`): presses on the InMemory driver, fake devices on the device link, and the ESPHome driver against fake XIAOs.',
+    image: DOTNET_SDK_IMAGE,
+    input: { source: Source },
+    timeoutSeconds: 1800,
+  }),
+  async ({ source }, ctx) => {
+    const tree = await ctx.files.fetch(source.tree);
+    await installBun(ctx, ...AOT_PACKAGES);
+    await ctx.exec(['bash', 'tools/api-image.sh', '--native'], {
+      cwd: tree,
+      env: DOTNET_ENV,
+    });
+    ctx.log('API tests passed against the AOT binary');
   },
 );
 
