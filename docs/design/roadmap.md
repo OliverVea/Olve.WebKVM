@@ -20,4 +20,4 @@ Not planned yet; kept so the design leaves room for it.
   the home Wi-Fi password, which is still typed once on the device and never reaches WebKVM. Phones' camera apps
   and the setup network's missing internet need working out first ([device-link.md](device-link.md)).
 - **Automatic machine recognition.** WebKVM tells which machine sits on each input by itself, from what the switch
-  shows, never from software on the machines.
+  shows, never from software on the machines. (Wording to confirm: the earlier entry wasn't found.)

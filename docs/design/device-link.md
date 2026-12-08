@@ -143,7 +143,7 @@ seeing the other's. Like the OAuth device flow, the code is short-lived, attempt
 | 2 | device → `setup-key` | the device's ephemeral key `Pd` and nonce `Nd`, in the clear |
 | 3 | service → `setup-reveal` | `Ps`, `Ns`; the device checks them against `C` and closes the socket on a mismatch |
 | 4 | both | `Z = ECDH(Pd, Ps)`; `code = BE32(SHA-256("webkvm-setup-v1" ‖ Pd ‖ Ps ‖ Nd ‖ Ns)[0..4]) mod 10⁶`; `K = HKDF-SHA256(Z, salt = Nd ‖ Ns, info = "webkvm-credential-v1")` |
-| 5 | service → `credential` | AES-256-GCM under `K`: a 12-byte nonce, the ciphertext, the tag |
+| 5 | service → `credential` | AES-256-GCM under `K`, with `deviceId` as associated data (it travels in the clear next to `sealed`): a 12-byte nonce, the ciphertext, the tag |
 
 - **Should the code come from the key exchange? Yes.**
   - A device that only got hold of the setup code shows its own code on its own page. The owner reads the code
@@ -152,8 +152,11 @@ seeing the other's. Like the OAuth device flow, the code is short-lived, attempt
     different keys, so the two sides show different codes. Because the service commits first, the attacker can't
     grind a match: one try in a million, and 3 tries cancel.
   - A random code relayed by the attacker would match while the attacker held the keys that seal the credential.
-- **Why seal the credential when the link is TLS:** the Cloudflare edge ends TLS. Sealing keeps the credential
-  end to end between the service and the device, and also covers a subverted CA.
+- **Why seal the credential when the link is TLS:** the Cloudflare edge ends TLS. The edge, or anyone holding a
+  mis-issued certificate for the link host, sees what crosses the link in the clear. Sealing keeps the credential
+  out of the setup socket's plaintext there. That protection covers setup only: from then on the device presents
+  the credential at each upgrade as a bearer token, which the edge sees. Whether that is enough is open question
+  13, the trust model.
 - **What the C3 needs:**
   - P-256 ECDH, SHA-256, HKDF and AES-256-GCM. The RustCrypto crates (`p256`, `sha2`, `hkdf`, `aes-gcm`) are
     portable and host-testable; mbedTLS in ESP-IDF is the alternative.
@@ -167,10 +170,10 @@ seeing the other's. Like the OAuth device flow, the code is short-lived, attempt
 | Question | Proposal |
 | --- | --- |
 | When is it up | Only while the device is unprovisioned (new, or after a reset), for 30 minutes after each boot. After that the device idles until the next power-up. It never starts because the home Wi-Fi was lost: a provisioned device keeps retrying its saved network. |
-| Password | **WPA3-SAE with a fixed, documented password** (`webkvm-setup`). The password only keeps passers-by out. SAE keeps the traffic private even from someone who knows the password: a passive listener can't decrypt it, so the home Wi-Fi password typed on the page stays safe. WPA2-PSK only as a fallback if the C3's SAE SoftAP or a phone fails, because with a known WPA2 password a captured handshake decrypts the session. An open network is rejected: the page has no TLS, since no browser trusts a certificate the device makes for itself. |
+| Password | **WPA3-SAE with a fixed, documented password** (`webkvm-setup`). The password only keeps passers-by out. SAE keeps the traffic private from a passive listener, even one who knows the password. It doesn't stop a look-alike network with the published password, which could collect the home Wi-Fi password typed into the plain-HTTP page. That risk is accepted because the setup network runs only after an explicit reset, for at most 30 minutes, and an attacker must be in radio range at that moment. A `reset` injected at the TLS terminator would open that window remotely (open question 13). WPA2-PSK only as a fallback if the C3's SAE SoftAP or a phone fails, because with a known WPA2 password a captured handshake decrypts the session. An open network is rejected: the page has no TLS, since no browser trusts a certificate the device makes for itself. |
 | Setup code | One-time, 40 bits, expires in 30 minutes, compared in constant time. Unknown codes answer 401, and failed upgrades are rate-limited per client address (`CF-Connecting-IP`). |
 | Confirmation code | 6 digits, 5 minutes, 3 attempts; a mismatch cancels. |
-| Credential | 256 bits, stored hashed, revocable: removing the switch or resetting the device revokes it. Revoked credentials are kept as tombstones, so a device that was offline gets `reset` when it next connects. An unknown credential answers 401, and the device keeps retrying at its slowest backoff. It never goes to setup on its own. |
+| Credential | 256 bits, stored hashed, revocable: removing the switch or resetting the device revokes it. The device presents it as a bearer token at each upgrade (open question 13). Revoked credentials are kept as tombstones, so a device that was offline gets `reset` when it next connects. An unknown credential answers 401, and the device keeps retrying at its slowest backoff. It never goes to setup on its own. |
 | Reset | Wipes the Wi-Fi, the link host, the `deviceId` and the credential. It leaves the app, the rollback state and ESPHome's own storage alone. |
 
 ### Phones on a network with no internet
@@ -192,7 +195,7 @@ seeing the other's. Like the OAuth device flow, the code is short-lived, attempt
 | Trigger | How | Can normal use trigger it? |
 | --- | --- | --- |
 | WebKVM | `POST /api/switches/{id}/device/reset`, or removing the switch. WebKVM revokes the credential at once and sends `reset` now or on the next connection. | Only by an owner's action in WebKVM. |
-| Power-cycle pattern (**recommended physical trigger**) | Five power-ups in a row, each lasting under 5 seconds, with the fifth left on. The firmware counts a boot only when ESP-IDF reports `POWERON` as the reset reason, and the boot has run long enough (about 0.5 s) to write the count. Staying up 5 s clears the count, as does any other reset reason (brownout, watchdog, panic, software). | No, as the next bullets explain. |
+| Power-cycle pattern (**recommended physical trigger**) | Five power-ups in a row, each lasting under 5 seconds and each followed by at least 2 seconds unplugged, with the fifth left on. The firmware counts a boot only when ESP-IDF reports `POWERON` as the reset reason, and the boot has run long enough (about 0.5 s) to write the count. Staying up 5 s clears the count, as does any other reset reason (brownout, watchdog, panic, software). The 2 s off-time lets `VBUS` drain: plugged back in too soon, the XIAO may report `BROWNOUT`, which clears the count. Bench-check this (open question 6). | No, as the next bullets explain. |
 | Bench only, lid off | Hold the XIAO's BOOT button for 10 s after start-up, or type `reset-setup` on the USB serial console. | No: it needs the lid off. |
 
 Why normal use can't trigger the power-cycle pattern:
@@ -292,8 +295,8 @@ both sides.
 
 ### Rust types: JSON Schema → typify
 
-- **Checked with typify 0.4.3 on the draft's bundle.** It refuses the raw bundle ("external references are not
-  supported").
+- **Checked with typify 0.4.3 on this draft's bundle,** with named variants and `safeMode`. It refuses the raw
+  bundle ("external references are not supported").
 - **A short normalisation step makes it work** (about 60 lines in the firmware's `build.rs`):
   1. hoist `$defs` into `definitions`;
   2. rewrite the `X.json` and `#/$defs/X` references to `#/definitions/X`;
@@ -372,7 +375,7 @@ shape is a discriminated union.
 | `src/typespec-csharp/test/fixtures/messages.tsp`, `test/snapshots/messages/` | A marked namespace with no `@service` and no operations. It has two discriminated unions, a numeric enum, an enum from another namespace, a nullable, an array of models, and a model no union uses. A snapshot test asserts no diagnostics and only the Models and JsonContext files. |
 | `src/typespec-csharp/test/fixtures/unsupported.tsp` | An untagged union in a marked namespace, asserting `unsupported-type`. |
 | `tests/Olve.TypeSpec.AotSmoke/` | Also emit the messages fixture, and round-trip one message of each union through the generated context under Native AOT, reading one with `type` last. |
-| `src/Olve.TypeSpec/build/Olve.TypeSpec.targets` | An optional `Root` metadata on `TypeSpecContract`: the folder that holds `package.json` and `node_modules`, where the install and the compile run, and whose `**/*.tsp` are the inputs. It defaults to the contract's folder, as today. The device contract sits in `src/spec/device/` and imports `../shared/`, but its packages are in `src/spec/`. `tsp compile device/main.tsp` run from `src/spec/` finds `device/tspconfig.yaml` by itself (checked). The "one `TypeSpecContract` per project" rule stays: WebKVM puts the device types in their own project. |
+| `src/Olve.TypeSpec/build/Olve.TypeSpec.targets` | An optional `Root` metadata on `TypeSpecContract`: the folder that holds `package.json` and `node_modules`, where the install and the compile run, and whose `**/*.tsp` are the inputs. It defaults to the contract's folder, as today. The device contract sits in `src/spec/device/` and imports `../shared/`, but its packages are in `src/spec/`. The existing `TypeSpecInstallCommand` / `TypeSpecCompileCommand` overrides aren't enough: install and compile would still run in `device/`, and the inputs would still be `device/**/*.tsp`, so an edit to `../shared/kvm.tsp` wouldn't trigger a rebuild. `tsp compile device/main.tsp` run from `src/spec/` finds `device/tspconfig.yaml` by itself (checked). The "one `TypeSpecContract` per project" rule stays: WebKVM puts the device types in their own project. |
 | `src/typespec-csharp/README.md`, `src/Olve.TypeSpec/README.md`, `olve-packages/skills/olve-typespec/SKILL.md` | Document `@emitTypes`, a types-only contract and `Root`. Add them to the skill's "Supported" list. |
 
 ### Release and the version WebKVM moves to
@@ -595,8 +598,10 @@ ESPHome's own OTA: `esphome upload --file <image> --device <host>` takes a prebu
    one Android (mobile data on) and one iOS phone before building the page.
 5. **Setup network password:** WPA3-SAE with a documented password, WPA2 fallback. Recommend: yes. Check SoftAP
    SAE on the C3 in the same spike.
-6. **Physical reset:** five power-ups in a row, each under 5 s. Recommend: yes, plus the bench-only BOOT and
-   console triggers.
+6. **Physical reset:** five power-ups in a row, each under 5 s with at least 2 s off. Recommend: yes, plus the
+   bench-only BOOT and console triggers. On the bench, check that each short power-up reports `POWERON`, not
+   `BROWNOUT`, and how long `VBUS` takes to drain. The KVMs' `JP1` `VBUS` behaviour is known. The USB 3.0
+   switch's power arrangement is not measured yet, so check the pattern there too before relying on it.
 7. **Firmware updates:** offered by the owner (`POST …/device/update`), or automatic after a deploy? Recommend:
    manual first; automatic later, one device at a time.
 8. **Firmware in `firmware/` of the WebKVM repo, versioned with WebKVM, built by the pipeline** with the
@@ -607,6 +612,19 @@ ESPHome's own OTA: `esphome upload --file <image> --device <host>` takes a prebu
 11. **The serial log in WebKVM:** the service's logs only in the first build, with an API to read it later.
     Recommend: yes.
 12. **One replica:** the hub is in memory. Recommend: stay single-replica, as today.
+13. **The trust model: is the TLS terminator (the Cloudflare edge) trusted?**
+    - **(A) Yes.** After setup, the device's credential is a bearer token the edge sees at each upgrade, like any
+      API token through the tunnel. The edge could also send `firmware` or `reset` to a device. The confirmation
+      code and the sealed credential protect setup against a rogue device holding the setup code, and against a
+      mis-issued certificate. This is what the spec draft describes.
+    - **(B) No.** The upgrade proves possession instead of sending the secret, which keeps auth at the upgrade:
+      a 401 challenge with a nonce, then a retry carrying an HMAC under the credential. `firmware` and `reset`
+      carry an HMAC under the credential too, and firmware images could be signed in the pipeline and checked on
+      the device. The cost: the service must hold each credential itself, encrypted at rest, not only its
+      SHA-256 hash. The spec's `Authorization` text and the device store change.
+    - Recommend (A) for the first build. The edge already terminates TLS for the owner's other public routes, and
+      (A) keeps the device and the service simple. Move to (B) if the device link should not depend on trusting
+      the edge.
 
 ## Sources
 

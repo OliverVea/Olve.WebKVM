@@ -324,8 +324,9 @@ model SetupReveal {
 
 /**
  * Setup only: the owner typed the right code. The device's credential, sealed with the key both sides derived
- * from the exchange (AES-256-GCM), so only this device can read it. The device stores it with `deviceId`, answers
- * `ack`, and uses it from its next socket on; this socket carries on as the device's.
+ * from the exchange (AES-256-GCM, with `deviceId` as associated data), so only this device can read it and
+ * `deviceId` can't be swapped. The device stores it with `deviceId`, answers `ack`, and uses it from its next
+ * socket on; this socket carries on as the device's.
  */
 model Credential {
   type: "credential";
