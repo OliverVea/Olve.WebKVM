@@ -296,7 +296,7 @@ part of `openapi.json` (checked: the draft's OpenAPI document has no device type
 | `pressed` | The button line of a `press` was released | — |
 | `ack` | Answers a message that has no answer of its own | — |
 | `serial` | Lines of the switch's serial log, numbered per boot, batched every 250 ms or 20 lines; `replay` for the last 50 | — |
-| `log` | The firmware's own log lines (info and up), including those from while it was disconnected (a RAM ring of 100) | — |
+| `log` | The firmware's own log lines (info and up), including those from while it was disconnected (a RAM ring of up to 100 lines and 6 KiB) | — |
 | `health` | Every 60 s: RSSI, free heap, chip temperature, uptime | — |
 | `firmware-progress` | During an update, at least every 64 KiB: receiving, verifying, rebooting, failed | — |
 | `setup-key` | Setup only: the device's half of the key exchange | `setup-reveal` |

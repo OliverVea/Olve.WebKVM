@@ -1,6 +1,6 @@
-//! The firmware's log: to the USB console (in ESP-IDF's layout), and into a RAM ring of 100 lines that the link sends
-//! to WebKVM as `log` messages, including lines from while it was disconnected. The ring takes this firmware's own
-//! lines at info and up, and other crates' at warn and up.
+//! The firmware's log: to the USB console (in ESP-IDF's layout), and into a RAM ring of up to 100 lines and 6 KiB
+//! that the link sends to WebKVM as `log` messages, including lines from while it was disconnected. The ring takes
+//! this firmware's own lines at info and up, and other crates' at warn and up, each cut at 240 bytes.
 
 use std::io::Write as _;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -11,6 +11,8 @@ use webkvm_protocol::messages::{LogLevel, LogLine};
 use webkvm_protocol::ring::Ring;
 
 pub const RING_LINES: usize = 100;
+const RING_BYTES: usize = 6 * 1024;
+const MAX_TEXT: usize = 240;
 
 static RING: Mutex<Option<Ring<LogLine>>> = Mutex::new(None);
 static CONSOLE_LEVEL: AtomicU8 = AtomicU8::new(Level::Info as u8);
@@ -19,7 +21,7 @@ struct Logger;
 static LOGGER: Logger = Logger;
 
 pub fn init() {
-    *RING.lock().unwrap() = Some(Ring::new(RING_LINES));
+    *RING.lock().unwrap() = Some(Ring::new(RING_LINES, RING_BYTES));
     let _ = log::set_logger(&LOGGER);
     log::set_max_level(LevelFilter::Debug);
 }
@@ -73,6 +75,15 @@ impl Log for Logger {
         }
         let threshold = if own(record.target()) { Level::Info } else { Level::Warn };
         if level <= threshold {
+            let mut text = record.args().to_string();
+            if text.len() > MAX_TEXT {
+                let mut cut = MAX_TEXT;
+                while !text.is_char_boundary(cut) {
+                    cut -= 1;
+                }
+                text.truncate(cut);
+            }
+            text.shrink_to_fit();
             let line = LogLine {
                 uptime_seconds: crate::sys::uptime_s(),
                 level: match level {
@@ -82,7 +93,7 @@ impl Log for Logger {
                     _ => LogLevel::Debug,
                 },
                 tag: tag(record.target()),
-                text: record.args().to_string(),
+                text,
             };
             if let Ok(mut ring) = RING.try_lock() {
                 if let Some(ring) = ring.as_mut() {
