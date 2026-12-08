@@ -40,8 +40,8 @@ export const requestCommands: Command[] = [
     operands: 1,
     options: ['timeout'],
     summary:
-      'Wait until switch requests are done, failed or superseded: wkvm wait <request>…',
-    detail: `wkvm wait <request>… [--timeout 30s]
+      'Wait until switch requests are done, failed or superseded: wkvm wait <request>...',
+    detail: `wkvm wait <request>... [--timeout 30s]
 
   Follows the requests (the ids \`wkvm switch\`, \`wkvm all\` and \`wkvm apply\` print without --wait)
   until each is done, failed or superseded. Exit 0 when each is done (or, of several, superseded);

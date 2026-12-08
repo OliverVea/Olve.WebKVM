@@ -62,13 +62,13 @@ describe('runner', () => {
   test('help: `wkvm help`, `wkvm <noun> --help`, `wkvm <noun> <verb> --help`', async () => {
     expect((await wkvm(['help'])).stdout).toContain('switch list');
     expect((await wkvm(['preset', '--help'])).stdout).toContain(
-      'wkvm preset — commands:',
+      'wkvm preset - commands:',
     );
     expect((await wkvm(['switch', 'to', '--help'])).stdout).toContain('--wait');
     // A noun with a default verb, alone: its commands, not the default verb's usage error.
     const alone = await wkvm(['switch']);
     expect(alone.code).toBe(2);
-    expect(alone.stdout).toContain('wkvm switch — commands:');
+    expect(alone.stdout).toContain('wkvm switch - commands:');
   });
 
   test('unknown commands and missing arguments are usage errors', async () => {
@@ -133,7 +133,7 @@ describe('the instance', () => {
 });
 
 describe('a closed stdout', () => {
-  test('ends the command quietly, as `wkvm … | head` expects', async () => {
+  test('ends the command quietly, as `wkvm ... | head` expects', async () => {
     const { fetch } = fakeFetch(() => ({ body: [] }));
     const closed = Object.assign(new Error('EPIPE: broken pipe, write'), {
       code: 'EPIPE',

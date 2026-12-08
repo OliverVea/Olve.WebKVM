@@ -1,16 +1,17 @@
 #!/usr/bin/env bun
 import { spawn } from 'node:child_process';
+import { browserCommand } from './browser';
 import { run } from './cli';
+import { useUtf8Console } from './console';
 import { isClosedPipe } from './errors';
+import { ignoreAbortRejections } from './process';
+
+useUtf8Console();
+ignoreAbortRejections();
 
 /** Best effort: the login URL is always printed too. */
 function openBrowser(url: string): void {
-  const [command, ...args] =
-    process.platform === 'darwin'
-      ? ['open', url]
-      : process.platform === 'win32'
-        ? ['cmd', '/c', 'start', '', url]
-        : ['xdg-open', url];
+  const [command, ...args] = browserCommand(process.platform, url);
   try {
     spawn(command!, args, { stdio: 'ignore', detached: true })
       .on('error', () => {})

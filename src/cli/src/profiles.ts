@@ -74,7 +74,9 @@ export function loadProfiles(path: string): Record<string, Profile> {
   }
   let file: ProfileFile;
   try {
-    file = JSON.parse(text.replace(/^﻿/, '')) as ProfileFile;
+    file = JSON.parse(
+      text.charCodeAt(0) === 0xfeff ? text.slice(1) : text,
+    ) as ProfileFile;
   } catch (error) {
     throw new CliError(`Could not read config '${path}': ${describe(error)}`);
   }
@@ -227,7 +229,7 @@ export async function refreshIfExpiring(
         return;
       }
 
-      io.log('access token expired or expiring — refreshing via refresh_token');
+      io.log('access token expired or expiring - refreshing via refresh_token');
       let renewed: TokenSet;
       try {
         renewed = await refresh(

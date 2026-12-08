@@ -141,7 +141,7 @@ describe('wkvm login --device', () => {
     const out = await wkvm(['login', '--device', '--url', API], { fetch, home });
 
     expect(out.stdout).toContain(
-      'Warning: no refresh token issued (offline_access not granted) — re-run `wkvm login` when it expires.',
+      'Warning: no refresh token issued (offline_access not granted) - re-run `wkvm login` when it expires.',
     );
     expect(saved(home).profiles.default.auth.refreshToken).toBeNull();
   });
@@ -257,7 +257,7 @@ describe('wkvm login (browser)', () => {
       'a different state',
       (): Record<string, string> => ({ code: 'c1', state: 'forged' }),
       400,
-      'OAuth state mismatch — aborting (possible CSRF or a stale redirect).',
+      'OAuth state mismatch - aborting (possible CSRF or a stale redirect).',
     ],
     [
       'an error',
@@ -266,7 +266,7 @@ describe('wkvm login (browser)', () => {
         error_description: 'The user said no',
       }),
       200,
-      'Authorization failed: access_denied — The user said no',
+      'Authorization failed: access_denied - The user said no',
     ],
     [
       'no code',
