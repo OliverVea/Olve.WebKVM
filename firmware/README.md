@@ -118,6 +118,8 @@ cd firmware/protocol && cargo test
 cd firmware/xiao && WEBKVM_BENCH_PLAIN_WS=1 WEBKVM_VERSION=0.1.0-bench-ws cargo build --release
 ```
 
+The bench image also takes `crash` on the console, which panics, so three in a row test safe mode.
+
 Never ship it: a release build leaves the variable unset and dials `wss://`. Build without it again before making a
 release image, since cargo reuses the build directory.
 

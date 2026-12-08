@@ -62,6 +62,8 @@ fn run(shared: &Shared, cmd: &str) {
             sys::restart();
         }
         "help" => println!("{HELP}"),
+        #[cfg(bench_plain_ws)]
+        "crash" => panic!("crash typed on the console (bench image)"),
         "lines" => println!("{}", lines_text(*shared.lines.lock().unwrap())),
         other => match other.strip_prefix("lines ") {
             Some(arg) => set_lines(shared, arg),
