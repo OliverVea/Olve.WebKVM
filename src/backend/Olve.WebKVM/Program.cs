@@ -49,6 +49,7 @@ app.MapDeviceLink();
 // Start the host (the persister loads its snapshot here), then run one-shot startup tasks
 // against the populated stores, then block until shutdown.
 await app.StartAsync();
+app.Logger.LogInformation("Olve.WebKVM {Version} started", AppVersion.Current);
 await app.Services.RunAsyncOnStartup();
 await app.WaitForShutdownAsync();
 

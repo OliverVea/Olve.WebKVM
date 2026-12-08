@@ -16,18 +16,19 @@ COPY src/frontend/ ./
 COPY --from=spec /repo/artifacts/clients ../../artifacts/clients
 RUN bun run build
 
-# wkvm, one binary per platform, served at /download/<asset> by this image (Distribution/). The image
-# build has no version input, so they report `wkvm image` (from source it is `wkvm dev`).
+# wkvm, one binary per platform, served at /download/<asset> by this image (Distribution/). VERSION is the
+# pipeline run's version (the build step's versionArg); a local build reports `wkvm image`, source `wkvm dev`.
 FROM oven/bun:1.4.3 AS cli
 WORKDIR /repo/src/cli
 COPY src/cli/package.json src/cli/bun.lock ./
 RUN bun install --frozen-lockfile
 COPY src/cli/ ./
 COPY --from=spec /repo/artifacts/clients ../../artifacts/clients
+ARG VERSION=image
 RUN for target in linux-x64 linux-arm64 darwin-arm64 darwin-x64 windows-x64; do \
       out="wkvm-$target"; [ "$target" = windows-x64 ] && out=wkvm-win-x64.exe; \
       bun build src/main.ts --compile --minify --target="bun-$target" \
-        --define 'process.env.WKVM_VERSION="image"' --outfile "../../artifacts/cli/$out" || exit 1; \
+        --define "process.env.WKVM_VERSION=\"$VERSION\"" --outfile "../../artifacts/cli/$out" || exit 1; \
     done
 
 # An exact SDK tag, the same as the pipeline's (.pipelines/lib/toolchain.ts).
@@ -45,7 +46,9 @@ COPY src/backend/Olve.WebKVM.DeviceLink/ src/backend/Olve.WebKVM.DeviceLink/
 COPY src/spec/main.tsp src/spec/
 COPY src/spec/device/main.tsp src/spec/device/
 COPY --from=spec /repo/artifacts artifacts
-RUN dotnet publish src/backend/Olve.WebKVM -c Release -r linux-x64 -o /app -p:SkipSpecGen=true
+# The same run version as wkvm's (see the cli stage).
+ARG VERSION=0.0.0
+RUN dotnet publish src/backend/Olve.WebKVM -c Release -r linux-x64 -o /app -p:SkipSpecGen=true -p:Version=$VERSION
 
 FROM mcr.microsoft.com/dotnet/runtime-deps:11.0-resolute-chiseled
 WORKDIR /app
