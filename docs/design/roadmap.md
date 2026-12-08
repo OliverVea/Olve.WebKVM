@@ -33,3 +33,8 @@ Not planned yet; kept so the design leaves room for it.
   into HDMI OUT. The device link already carries the serial log (`serial`), so this is parsing in the service. It
   feeds automatic machine recognition (above): which inputs have a machine on them, and whether it is awake.
   Reading the sources and the monitor is built (tracker); the warnings are not.
+- **Continuous delivery to every XIAO.** Every pipeline run builds the XIAO firmware, ships it in the service
+  image ([device-link.md](device-link.md#webkvm-service-side), "Firmware image"), and the deployed service rolls it
+  out over the air to every linked XIAO by itself, through the existing update over the link with its rollback and
+  safe mode ([Firmware updates over the link](device-link.md#firmware-updates-over-the-link)). Beta's XIAOs get a
+  new image first; prod's get it only after the beta tests pass, as the service itself does.
