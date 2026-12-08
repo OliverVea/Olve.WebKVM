@@ -2,11 +2,12 @@
   "name": "olve-webkvm-spec",
   "private": true,
   "type": "module",
-  "description": "The API contract (TypeSpec): tsp compile writes artifacts/spec/openapi.json and the service's generated C#; openapi-ts writes the frontend's client.",
+  "description": "The API contract (TypeSpec): tsp compile writes artifacts/spec/openapi.json and the service's generated C#; openapi-ts writes the frontend's client. The device contract (device/) compiles on its own to artifacts/device/device-link.json.",
   "scripts": {
     "compile": "tsp compile main.tsp",
+    "compile:device": "tsp compile device/main.tsp --config device/tspconfig.yaml",
     "client": "openapi-ts -f openapi-ts.config.mjs",
-    "build": "bun run compile && bun run client"
+    "build": "bun run compile && bun run compile:device && bun run client"
   },
   "devDependencies": {
     "@hey-api/openapi-ts": "0.99.0",
@@ -14,6 +15,7 @@
     "@typespec/compiler": "1.17.0",
     "@typespec/events": "0.86.0",
     "@typespec/http": "1.17.0",
+    "@typespec/json-schema": "1.17.0",
     "@typespec/openapi": "1.17.0",
     "@typespec/openapi3": "1.17.0",
     "@typespec/sse": "0.86.0",

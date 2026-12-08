@@ -1,0 +1,352 @@
+// The device contract (draft): what a XIAO running WebKVM's own firmware and the service say to each other.
+// Separate from the public API: its own namespace and compile (src/spec/device/tspconfig.yaml), JSON Schema out
+// (artifacts/device/device-link.json) for the firmware's Rust types, its own route and device credentials. It
+// shares only Shared.KvmInput and Shared.KvmPower with the public contract. Design: docs/design/device-link.md.
+import "@typespec/json-schema";
+import "../shared/kvm.tsp";
+
+using JsonSchema;
+
+/**
+ * One WebSocket per device, opened by the device: `GET /device/link` upgraded with the subprotocol
+ * `webkvm-device.1`, which names this contract's version. The upgrade carries the device's credential,
+ * `Authorization: Device <credential>`, or while it is being set up the one-time setup code,
+ * `Authorization: Setup <setup code>`; without either, or with one the service doesn't accept, the upgrade
+ * answers 401 and no socket opens.
+ *
+ * Every text frame is one JSON message: a `DeviceMessage` from the device, a `ServiceMessage` from the service,
+ * told apart by `type`. Each side numbers the messages it sends 1, 2, 3 … per connection (`id`); an answer names
+ * the message it answers (`replyTo`). Binary frames carry only firmware, after a `firmware` offer the device
+ * accepted: a 4-byte big-endian offset, then the bytes at that offset.
+ *
+ * Liveness is the WebSocket's own ping and pong, from both sides: each pings every 20 s and gives up on a pong
+ * that hasn't come within 10 s, closing the socket. The service shows the device's switch `unavailable` while no
+ * socket of it is open. The device reconnects after 1 s, doubling to at most 60 s, plus up to 20 % jitter.
+ *
+ * Close codes beyond the standard ones: `CloseCode`.
+ */
+@jsonSchema
+namespace DeviceLink;
+
+// The shared types become schemas of their own here (one Rust type each), without the public compile knowing.
+@@jsonSchema(Shared.KvmInput);
+@@jsonSchema(Shared.KvmPower);
+
+/** A message's number: 1, 2, 3 … per connection, counted separately by each side. */
+scalar MessageId extends uint32;
+
+/** The device's random number for this boot, 4 hex digits: a new one means the XIAO restarted. */
+@pattern("^[0-9a-f]{4}$")
+scalar BootId extends string;
+
+/** Base64url without padding. */
+@pattern("^[A-Za-z0-9_-]+$")
+scalar Base64Url extends string;
+
+/** Codes the service closes a socket with, besides the standard ones (1000, 1001 when it stops, …). */
+enum CloseCode {
+  /** The credential or setup code is unknown, revoked or expired: the device stops using it. */
+  credentialRefused: 4001,
+
+  /** The service doesn't speak this version of the contract. */
+  protocolUnsupported: 4002,
+
+  /**
+   * The setup was cancelled in WebKVM, its confirmation code was typed wrong too often, or a second socket used
+   * the same setup code (both sockets are closed: the code may have leaked).
+   */
+  setupCancelled: 4003,
+
+  /** A newer socket of the same device replaced this one. */
+  replaced: 4004,
+}
+
+/** Why the XIAO last started, as ESP-IDF reports it. */
+enum ResetReason {
+  powerOn,
+  brownout,
+  software,
+  watchdog,
+  panic,
+  other,
+}
+
+/** Which of the two app slots the firmware runs from, and whether it is still on trial after an update. */
+model OtaSlot {
+  slot: "ota_0" | "ota_1";
+
+  /** True on the first boot of a new image, until the device reaches the service and marks it valid. */
+  pendingVerify: boolean;
+}
+
+// ---- device → service ------------------------------------------------------------------------------------
+
+/** First message on every socket. */
+model Hello {
+  type: "hello";
+  id: MessageId;
+
+  /** The contract version the device speaks; the same as the subprotocol's. */
+  protocol: int32;
+
+  /** The firmware's version, the WebKVM version it was built with. */
+  firmware: string;
+
+  chip: "esp32c3";
+  bootId: BootId;
+  resetReason: ResetReason;
+  uptimeSeconds: uint32;
+  ota: OtaSlot;
+
+  /**
+   * True when the device started in safe mode, having crashed soon after starting 3 times in a row: only the
+   * link, its own log and firmware updates run; no presses, state or serial log.
+   */
+  safeMode: boolean;
+}
+
+/**
+ * The switch's state from its status lines (JP1), sent after `hello` and on every change. A device whose switch
+ * doesn't report its state sends none.
+ */
+model StateReport {
+  type: "state";
+  id: MessageId;
+  power: Shared.KvmPower;
+
+  /** The input while `on`; null otherwise. */
+  input: Shared.KvmInput | null;
+}
+
+/** The device released the button line of a `press`: the press is done on its side. */
+model Pressed {
+  type: "pressed";
+  id: MessageId;
+  replyTo: MessageId;
+  input: Shared.KvmInput;
+}
+
+/** The answer to a message that needs one and has no answer of its own. */
+model Ack {
+  type: "ack";
+  id: MessageId;
+  replyTo: MessageId;
+
+  /** False when the device refused it; `reason` says why. */
+  ok: boolean;
+
+  reason?: string;
+}
+
+/** One line of the switch's serial log, as the device cut it. */
+model SerialLine {
+  /** 1, 2, 3 … per boot: a gap means lines were lost. */
+  seq: uint32;
+
+  /** Printable ASCII; other bytes as `\xNN`. At most 200 characters. */
+  @maxLength(800)
+  text: string;
+}
+
+/** Lines of the switch's serial log (its controller's debug output), a batch at a time. */
+model SerialLines {
+  type: "serial";
+  id: MessageId;
+  bootId: BootId;
+  lines: SerialLine[];
+
+  /** True when the lines are a replay of the device's last 50, answering `replay-serial`. */
+  replay: boolean;
+}
+
+enum LogLevel {
+  error,
+  warn,
+  info,
+  debug,
+}
+
+model LogLine {
+  uptimeSeconds: uint32;
+  level: LogLevel;
+  tag: string;
+  text: string;
+}
+
+/** The device's own log lines, a batch at a time; the service writes them to its logs. */
+model DeviceLog {
+  type: "log";
+  id: MessageId;
+  lines: LogLine[];
+}
+
+/** Sent every 60 s. */
+model Health {
+  type: "health";
+  id: MessageId;
+
+  /** Wi-Fi signal, dBm. */
+  rssi: int32;
+
+  freeHeapBytes: uint32;
+  chipTemperatureCelsius: float32;
+  uptimeSeconds: uint32;
+}
+
+enum FirmwarePhase {
+  receiving,
+  verifying,
+  rebooting,
+  failed,
+}
+
+/** Progress of a `firmware` offer, at least every 64 KiB received. */
+model FirmwareProgress {
+  type: "firmware-progress";
+  id: MessageId;
+  replyTo: MessageId;
+  phase: FirmwarePhase;
+  receivedBytes: uint32;
+  reason?: string;
+}
+
+/** Setup only: the device's half of the key exchange, answering `setup-commit`. */
+model SetupKey {
+  type: "setup-key";
+  id: MessageId;
+  replyTo: MessageId;
+
+  /** An ephemeral P-256 public key, uncompressed (65 bytes). */
+  publicKey: Base64Url;
+
+  /** 16 random bytes. */
+  nonce: Base64Url;
+}
+
+/**
+ * Every message the device sends, told apart by `type`: each variant's name is its `type`. `@oneOf` gives the
+ * JSON Schema `oneOf`; `@discriminated` names `type` as the discriminator for the C# emitter (a polymorphic
+ * record), and leaves the JSON Schema as it is.
+ */
+@oneOf
+@discriminated(#{ envelope: "none", discriminatorPropertyName: "type" })
+union DeviceMessage {
+  hello: Hello,
+  state: StateReport,
+  pressed: Pressed,
+  ack: Ack,
+  serial: SerialLines,
+  log: DeviceLog,
+  health: Health,
+  `firmware-progress`: FirmwareProgress,
+  `setup-key`: SetupKey,
+}
+
+// ---- service → device ------------------------------------------------------------------------------------
+
+/** The answer to `hello`. */
+model Welcome {
+  type: "welcome";
+  id: MessageId;
+  replyTo: MessageId;
+  protocol: int32;
+
+  /** True on a setup socket (opened with a setup code): the setup messages follow. */
+  setup: boolean;
+}
+
+/** Press the button of an input: pull its line low for 150 ms. The device answers `pressed` once released. */
+model Press {
+  type: "press";
+  id: MessageId;
+  input: Shared.KvmInput;
+}
+
+/** Send the last 50 serial lines again, marked as a replay. */
+model ReplaySerial {
+  type: "replay-serial";
+  id: MessageId;
+}
+
+/**
+ * New firmware. The device answers `ack`; once ok, binary frames bring the image in order, and the device
+ * reports `firmware-progress`. It writes the image to its other app slot, checks the size and SHA-256, boots it
+ * on trial and marks it valid only once it has reached the service again; otherwise the bootloader goes back to
+ * the old image.
+ */
+model FirmwareOffer {
+  type: "firmware";
+  id: MessageId;
+  version: string;
+  sizeBytes: uint32;
+
+  /** Hex. */
+  @pattern("^[0-9a-f]{64}$")
+  sha256: string;
+}
+
+/** Forget the Wi-Fi, the service's address and the credential, and start over as an unprovisioned XIAO. */
+model ResetToSetup {
+  type: "reset";
+  id: MessageId;
+}
+
+model Restart {
+  type: "restart";
+  id: MessageId;
+}
+
+/**
+ * Setup only, right after `welcome`: a commitment to the service's half of the key exchange, SHA-256 of its
+ * public key and nonce, so it can't pick them after seeing the device's.
+ */
+model SetupCommit {
+  type: "setup-commit";
+  id: MessageId;
+  commitment: Base64Url;
+}
+
+/**
+ * Setup only, answering `setup-key`: the service's public key and nonce. Both sides now derive the 6-digit
+ * confirmation code; the device shows it on its setup page and the owner types it into WebKVM.
+ */
+model SetupReveal {
+  type: "setup-reveal";
+  id: MessageId;
+  replyTo: MessageId;
+
+  /** An ephemeral P-256 public key, uncompressed (65 bytes). */
+  publicKey: Base64Url;
+
+  /** 16 random bytes. */
+  nonce: Base64Url;
+}
+
+/**
+ * Setup only: the owner typed the right code. The device's credential, sealed with the key both sides derived
+ * from the exchange (AES-256-GCM), so only this device can read it. The device stores it with `deviceId`, answers
+ * `ack`, and uses it from its next socket on; this socket carries on as the device's.
+ */
+model Credential {
+  type: "credential";
+  id: MessageId;
+  deviceId: string;
+
+  /** 12-byte nonce, ciphertext and tag. */
+  sealed: Base64Url;
+}
+
+/** Every message the service sends, told apart by `type` as `DeviceMessage` is. */
+@oneOf
+@discriminated(#{ envelope: "none", discriminatorPropertyName: "type" })
+union ServiceMessage {
+  welcome: Welcome,
+  press: Press,
+  `replay-serial`: ReplaySerial,
+  firmware: FirmwareOffer,
+  reset: ResetToSetup,
+  restart: Restart,
+  `setup-commit`: SetupCommit,
+  `setup-reveal`: SetupReveal,
+  credential: Credential,
+}

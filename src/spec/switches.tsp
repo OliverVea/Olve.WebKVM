@@ -3,6 +3,7 @@ import "@olivervea/typespec-csharp";
 import "./errors.tsp";
 import "./ids.tsp";
 import "./switch-requests.tsp";
+import "./shared/kvm.tsp";
 
 using Http;
 using Olve.CSharp;
@@ -34,11 +35,10 @@ enum SwitchState {
 }
 
 /**
- * A switch's configuration: what `POST /api/switches` adds and `PUT /api/switches/{id}` replaces. The
- * service keeps it across restarts. The XIAOs' credentials are the service's own configuration, one pair
- * for every XIAO, and never part of a switch.
+ * What every switch has in WebKVM's runtime configuration, whichever firmware its XIAO runs. The service keeps
+ * it across restarts (the snapshot store).
  */
-model SwitchSettings {
+model SwitchBasics {
   /** A unique, human-readable handle: lowercase letters, digits and dashes, e.g. `desk-kvm`. */
   @pattern("^[a-z0-9][a-z0-9-]{0,39}$")
   key: string;
@@ -53,15 +53,6 @@ model SwitchSettings {
   inputCount: int32;
 
   /**
-   * The base URL of the switch's XIAO, its ESPHome web server: `http` or `https`, a host and an optional
-   * port, e.g. `http://192.0.2.10`; no path, query or user info. Not a secret, but the service signs in
-   * there with its XIAO credentials.
-   */
-  @maxLength(200)
-  @pattern("^https?://[^\\s/?#@]+/?$")
-  address: string;
-
-  /**
    * Whether the switch reports its state: its XIAO reads the switch's status lines (an `Active input`).
    *
    * - `true`: `state` and `activeInput` follow the switch, and a request is `done` once the switch shows
@@ -73,14 +64,82 @@ model SwitchSettings {
   readsState: boolean;
 }
 
-/** One of the switches a XIAO running ESPHome controls: an HDMI KVM or the USB 3.0 switch. */
+/**
+ * A XIAO running ESPHome (the interim firmware), which the service connects to. Typed in: `POST /api/switches`.
+ * The XIAOs' ESPHome credentials are the service's own configuration, one pair for every XIAO, and never part of
+ * a switch.
+ */
+model EspHomeConnection {
+  /**
+   * The base URL of the XIAO's web server: `http` or `https`, a host and an optional port, e.g.
+   * `http://192.0.2.10`; no path, query or user info. Not a secret, but the service signs in there with its
+   * XIAO credentials.
+   */
+  @maxLength(200)
+  @pattern("^https?://[^\\s/?#@]+/?$")
+  address: string;
+}
+
+/**
+ * A XIAO running WebKVM's own firmware, which connects to the service. Made by device setup
+ * (`POST /api/device-setups`), never typed in.
+ */
+model DeviceConnection {
+  /** The device's identity, given when it was set up; its credential belongs to it. */
+  deviceId: Uuid;
+
+  /** The firmware version it last reported. */
+  firmware: string;
+
+  /**
+   * The firmware this service ships, when the device runs another; `POST /api/switches/{id}/device/update`
+   * offers it. Null when it is up to date.
+   */
+  updateAvailable: string | null;
+
+  /**
+   * True once the device was reset to setup: its credential is revoked and the switch is `unavailable` until a
+   * device is set up for it again (`POST /api/device-setups` with its `switchId`).
+   */
+  needsSetup: boolean;
+}
+
+/** How the service reaches a switch's XIAO: the part of a switch's configuration that depends on its firmware. */
+@discriminated(#{ envelope: "none", discriminatorPropertyName: "kind" })
+union SwitchConnection {
+  esphome: EspHomeConnection,
+  device: DeviceConnection,
+}
+
+/** What `POST /api/switches` adds: a switch whose XIAO runs ESPHome. Device switches come from device setup. */
+model NewSwitch {
+  ...SwitchBasics;
+  connection: EspHomeConnection;
+}
+
+/**
+ * What `PUT /api/switches/{id}` replaces. `connection` is an ESPHome switch's new address; absent, the switch keeps
+ * its connection. A device switch's connection can't be set here (400): it comes from device setup.
+ */
+model SwitchSettings {
+  ...SwitchBasics;
+  connection?: EspHomeConnection;
+}
+
+/** One of the switches a XIAO controls: an HDMI KVM or the USB 3.0 switch. */
 model KvmSwitch {
   id: KvmSwitchId;
-  ...SwitchSettings;
+  ...SwitchBasics;
+  connection: SwitchConnection;
   state: SwitchState;
 
   /** The active input while `on`; null in every other state. */
-  activeInput: int32 | null;
+  activeInput: Shared.KvmInput | null;
+}
+
+/** The command was accepted; what follows shows on the switch (`GET /api/events`). */
+model DeviceCommandAccepted {
+  @statusCode status: 202;
 }
 
 /** The switch was added; `Location` is `/api/switches/{id}`. */
@@ -107,17 +166,18 @@ interface Switches {
    */
   @post create(
     @header("Idempotency-Key") idempotencyKey?: string,
-    @body body: SwitchSettings,
+    @body body: NewSwitch,
   ): SwitchCreated | BadRequest | Conflict;
 
   @route("{id}")
   @get get(@path id: KvmSwitchId): KvmSwitch | NotFound;
 
   /**
-   * Replaces a switch's configuration; a repeat leaves it as it is. A new `address` or `readsState` makes
-   * the switch `unavailable` and reconnects to the XIAO at the address. Requests already accepted carry on
-   * under the new configuration: a press goes to the XIAO at the new address, and one the switch can't
-   * take fails as any press does. 400 for an invalid field; 409 when another switch has the key.
+   * Replaces a switch's configuration; a repeat leaves it as it is. A new `connection.address` or `readsState`
+   * makes the switch `unavailable` and reconnects to the XIAO at the address. Requests already accepted carry on
+   * under the new configuration: a press goes to the XIAO at the new address, and one the switch can't take
+   * fails as any press does. 400 for an invalid field, or a `connection` for a device switch; 409 when another
+   * switch has the key.
    */
   @route("{id}")
   @put update(
@@ -130,9 +190,31 @@ interface Switches {
    * `switch-removed`; so does a `pressing` one, whose press may already have reached the XIAO and can't
    * be taken back. On `GET /api/events` their `failed` comes before the `switch.removed`. Its requests
    * stay readable at `GET /api/switch-requests/{requestId}` for the usual few minutes. A repeat answers 404.
+   * A device switch (`connection.kind` `device`): its credential is revoked, and its device is told to reset to
+   * setup, now if it is connected, else when it next connects.
    */
   @route("{id}")
   @delete delete(@path id: KvmSwitchId): NoContentResponse | NotFound;
+
+  /**
+   * Resets the switch's device to setup: it forgets its Wi-Fi, the service's address and its credential, and
+   * hosts its setup Wi-Fi again. The credential is revoked at once and the switch reads `unavailable`, with
+   * `connection.needsSetup`, until a device is set up for it again. The device is told now if it is connected,
+   * else when it next connects with the revoked credential. 409 for a switch that isn't a device switch.
+   */
+  @route("{id}/device/reset")
+  @post resetDevice(@path id: KvmSwitchId): DeviceCommandAccepted | NotFound | Conflict;
+
+  /**
+   * Offers the device the firmware this service ships (`connection.updateAvailable`). It installs it on trial
+   * and keeps it only once it has reached the service again; `connection.firmware` shows the result. 409 for a
+   * switch that isn't a device switch, or one already on that firmware; 503 tagged `xiao-unreachable` while the
+   * device isn't connected.
+   */
+  @route("{id}/device/update")
+  @post updateDevice(
+    @path id: KvmSwitchId,
+  ): DeviceCommandAccepted | NotFound | Conflict | ServiceUnavailable;
 
   /**
    * Asks the switch to change to an input. Once accepted the answer is always 202, whether the switch

@@ -19,3 +19,14 @@
 | Device link | Each switch has its XIAO's `address` (http or https, host and port only; not a secret) and `readsState`. The XIAOs' credentials are one shared pair in configuration (a Secret when deployed), never in the API. A switch with `readsState: false` is done once its XIAO takes the press, its state `unknown`. |
 | State | `unavailable` (the service is not connected to the XIAO) next to `unknown` (connected, no state), as Home Assistant has them. A request to an unavailable switch answers 503 `xiao-unreachable`. Removing a switch fails its waiting and pressing requests (`switch-removed`) and streams `switch.removed`. |
 | Deploy | Through Olve.Pipelines, from a public GitHub repo (`OliverVea/Olve.WebKVM`); not set up yet. |
+
+## Devices (decided, not built)
+
+The design and what is still open: [device-link.md](device-link.md).
+
+| Area | Decision |
+| --- | --- |
+| Firmware | WebKVM's own XIAO firmware in Rust, one generic image configured at setup, replacing ESPHome; the ESPHome driver stays until then. The XIAO is single-purpose: Home Assistant and every other integration go through WebKVM's API. |
+| Device contract | Its own TypeSpec contract (namespace, compile, output, route, device credentials), out of the public OpenAPI document and the SPA's client; only the types that mean the same on both sides are shared. |
+| Transport | One TLS WebSocket per device, opened by the device, carrying message unions; no broker. |
+| Setup | The device's setup Wi-Fi with a plain form and a one-time setup code from WebKVM, confirmed the other way by a code the device shows; setup Wi-Fi again only after an explicit reset. |

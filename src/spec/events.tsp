@@ -3,6 +3,7 @@ import "@typespec/events";
 import "@typespec/sse";
 import "./switches.tsp";
 import "./switch-requests.tsp";
+import "./device-setups.tsp";
 
 using Http;
 using SSE;
@@ -65,6 +66,15 @@ model StreamResync {
  * The live state of the switches. Updates may be late, never stale: events go out in the order the changes
  * happened, so the stream never sends a state older than one it already sent.
  */
+/**
+ * A device setup changed status (`waiting`, `confirming`, `ready`, `cancelled`, `expired`): the full setup, never
+ * its setup code. The Add device page follows it.
+ */
+model DeviceSetupEvent {
+  type: "device-setup";
+  ...DeviceSetup;
+}
+
 @TypeSpec.Events.events
 union KvmEvent {
   @TypeSpec.Events.contentType("application/json") hello: StreamHello,
@@ -72,6 +82,7 @@ union KvmEvent {
   @TypeSpec.Events.contentType("application/json") `switch.state`: SwitchStateEvent,
   @TypeSpec.Events.contentType("application/json") `switch.removed`: SwitchRemovedEvent,
   @TypeSpec.Events.contentType("application/json") `switch-request`: SwitchRequestEvent,
+  @TypeSpec.Events.contentType("application/json") `device-setup`: DeviceSetupEvent,
   @TypeSpec.Events.contentType("application/json") resync: StreamResync,
 }
 

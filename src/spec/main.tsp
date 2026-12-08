@@ -5,6 +5,7 @@ import "./errors.tsp";
 import "./instance.tsp";
 import "./switches.tsp";
 import "./switch-requests.tsp";
+import "./device-setups.tsp";
 import "./events.tsp";
 
 using Http;

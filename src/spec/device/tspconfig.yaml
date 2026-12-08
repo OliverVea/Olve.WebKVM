@@ -1,0 +1,10 @@
+# The device contract: its own compile and output, never part of the public OpenAPI document or the SPA's client.
+# One bundled JSON Schema, which the firmware's build turns into Rust types (typify) and the service's tests read.
+output-dir: "{project-root}/../../../artifacts"
+emit:
+  - "@typespec/json-schema"
+options:
+  "@typespec/json-schema":
+    emitter-output-dir: "{output-dir}/device"
+    file-type: json
+    bundleId: "device-link.json"

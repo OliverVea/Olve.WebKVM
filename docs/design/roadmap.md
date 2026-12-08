@@ -9,3 +9,15 @@
 | Switches | Switches as runtime configuration (create, replace, remove through the API; persisted) | Built, not deployed | — |
 | Switches | `unavailable` next to `unknown` | Built, not deployed | — |
 | Deploy | WebKVM through Olve.Pipelines (public repo, chart storage volume, secrets) | Planned | — |
+| Devices | Own XIAO firmware (Rust) on a device link (one TLS WebSocket), setup with a code each way, OTA with rollback ([device-link.md](device-link.md)) | Design draft | — |
+| Devices | C# types for contracts without operations: `@Olve.CSharp.emitTypes` in Olve.Utilities (0.64.0) | Proposed | — |
+
+## Vision
+
+Not planned yet; kept so the design leaves room for it.
+
+- **QR provisioning.** WebKVM's Add device page shows a QR code that fills in the device's setup page, all but
+  the home Wi-Fi password, which is still typed once on the device and never reaches WebKVM. Phones' camera apps
+  and the setup network's missing internet need working out first ([device-link.md](device-link.md)).
+- **Automatic machine recognition.** WebKVM tells which machine sits on each input by itself, from what the switch
+  shows, never from software on the machines.
