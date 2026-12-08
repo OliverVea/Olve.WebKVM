@@ -9,17 +9,21 @@ namespace Olve.WebKVM.Requests;
 /// <summary>
 /// Presses switch requests, one at a time per switch. An accepted request waits in memory for its switch;
 /// a newer one supersedes the one waiting (latest wins), and one not pressed within
-/// <see cref="PendingExpiry"/> fails instead, so a press never fires late. A press is done once the switch
-/// reads back the input, failed if it doesn't within <see cref="ConfirmTimeout"/>. Finished requests stay
-/// for <see cref="Retention"/>.
+/// <see cref="PendingExpiry"/> fails instead, so a press never fires late. A press is done once the observed
+/// state (<see cref="SwitchObservations"/>) shows the input, so its <c>switch.state</c> goes out before the
+/// request's <c>done</c>; failed if it doesn't within <see cref="ConfirmTimeout"/>. Finished requests stay for
+/// <see cref="Retention"/>.
 /// </summary>
-public sealed class SwitchRequestQueue(EntityStore<SwitchRequest> store, IKvmDriver driver, TimeProvider time) : IDisposable
+public sealed class SwitchRequestQueue(
+    EntityStore<SwitchRequest> store,
+    IKvmDriver driver,
+    SwitchObservations observations,
+    TimeProvider time) : IDisposable
 {
     public static readonly TimeSpan PendingExpiry = TimeSpan.FromSeconds(10);
 
-    // JP1's SW line strobes low for 1.0 s per change; the input reads back after that.
+    // JP1's SW line strobes low for 1.0 s per change; the XIAO reports the new input after that.
     public static readonly TimeSpan ConfirmTimeout = TimeSpan.FromSeconds(3);
-    public static readonly TimeSpan ConfirmPollInterval = TimeSpan.FromMilliseconds(250);
     public static readonly TimeSpan Retention = TimeSpan.FromMinutes(5);
 
     private readonly Lock _lock = new();
@@ -131,16 +135,11 @@ public sealed class SwitchRequestQueue(EntityStore<SwitchRequest> store, IKvmDri
             }
 
             pressed = true;
-            while (true)
-            {
-                if (!(await driver.ReadStateAsync(kvmSwitch, linked.Token)).TryPickProblems(out _, out var state)
-                    && state is { Power: KvmPower.On } && state.ActiveInput == input)
-                {
-                    return Result.Success();
-                }
-
-                await Task.Delay(ConfirmPollInterval, time, linked.Token);
-            }
+            await observations.WaitUntilAsync(
+                kvmSwitch.Id,
+                state => state is { Power: KvmPower.On } && state.ActiveInput == input,
+                linked.Token);
+            return Result.Success();
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested && !_stopping.IsCancellationRequested)
         {

@@ -19,6 +19,9 @@ public sealed class ChangeEventRegistrationTests : IDisposable
     private readonly EntityStore<SwitchRequest> _requests = new([]);
     private readonly ChangeBroadcaster _broadcaster = new(new FakeTimeProvider(), NullLogger<ChangeBroadcaster>.Instance);
     private readonly ChangeSubscription _subscription;
+    private readonly FakeTimeProvider _time = new();
+    private readonly FakeKvmDriver _driver = new();
+    private readonly CancellationTokenSource _stop = new();
 
     public ChangeEventRegistrationTests()
     {
@@ -26,7 +29,31 @@ public sealed class ChangeEventRegistrationTests : IDisposable
         _subscription = _broadcaster.Subscribe(null);
     }
 
-    public void Dispose() => _subscription.Dispose();
+    public void Dispose()
+    {
+        _stop.Cancel();
+        _stop.Dispose();
+        _subscription.Dispose();
+    }
+
+    // A queue whose presses are confirmed as in the service: a SwitchMonitor follows the fake driver, and its
+    // current state is observed before this returns.
+    private async Task<SwitchRequestQueue> FollowedQueueAsync()
+    {
+        var observations = new SwitchObservations(_observations);
+        _ = new SwitchMonitor(new EntityStore<KvmSwitch>([Kvm]), observations, _driver, new SwitchReconnects(), _time, NullLogger<SwitchMonitor>.Instance)
+            .FollowAsync(Kvm, _stop.Token);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await observations.WaitUntilAsync(Kvm.Id, state => state is not null, timeout.Token);
+        return new SwitchRequestQueue(_requests, _driver, observations, _time);
+    }
+
+    private static string Describe(Contract.KvmEvent payload) => payload switch
+    {
+        Contract.SwitchRequestEvent request => $"switch-request {request.Status}",
+        Contract.SwitchStateEvent state => $"switch.state {state.State} {state.ActiveInput}",
+        _ => payload.GetType().Name,
+    };
 
     private List<Contract.KvmEvent> Drain()
     {
@@ -72,32 +99,32 @@ public sealed class ChangeEventRegistrationTests : IDisposable
     }
 
     [Test]
-    public async Task Request_EachStatus_PublishesTheFullRequest_InOrder()
+    public async Task Request_Pressed_PublishesEachStatus_WithTheNewStateBeforeDone()
     {
-        var time = new FakeTimeProvider();
-        using var queue = new SwitchRequestQueue(_requests, new FakeKvmDriver(), time);
+        using var queue = await FollowedQueueAsync();
+        Drain();
 
         var accepted = queue.Accept(Kvm, 3);
         await queue.IdleAsync(Kvm.Id);
 
-        var events = Drain().Cast<Contract.SwitchRequestEvent>().ToList();
-        await Assert.That(events.Select(e => e.Status)).IsEquivalentTo(
-            [Contract.SwitchRequestStatus.Pending, Contract.SwitchRequestStatus.Pressing, Contract.SwitchRequestStatus.Done],
+        var events = Drain();
+        await Assert.That(events.Select(Describe)).IsEquivalentTo(
+            ["switch-request Pending", "switch-request Pressing", "switch.state On 3", "switch-request Done"],
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(events.All(e => e.RequestId == accepted.Id && e.SwitchId == Kvm.Id && e.Input == 3)).IsTrue();
-        await Assert.That(Json(events[0])).StartsWith($$"""{"type":"switch-request","requestId":"{{accepted.Id.Value.Value}}",""");
+        var requests = events.OfType<Contract.SwitchRequestEvent>().ToList();
+        await Assert.That(requests.All(e => e.RequestId == accepted.Id && e.SwitchId == Kvm.Id && e.Input == 3)).IsTrue();
+        await Assert.That(Json(requests[0])).StartsWith($$"""{"type":"switch-request","requestId":"{{accepted.Id.Value.Value}}",""");
     }
 
     [Test]
     public async Task Request_PastItsRetention_IsDeletedWithoutAnEvent()
     {
-        var time = new FakeTimeProvider();
-        using var queue = new SwitchRequestQueue(_requests, new FakeKvmDriver(), time);
+        using var queue = await FollowedQueueAsync();
         var accepted = queue.Accept(Kvm, 3);
         await queue.IdleAsync(Kvm.Id);
         Drain();
 
-        time.Advance(SwitchRequestQueue.Retention + TimeSpan.FromSeconds(1));
+        _time.Advance(SwitchRequestQueue.Retention + TimeSpan.FromSeconds(1));
 
         await Assert.That(queue.Find(accepted.Id)).IsNull();
         await Assert.That(Drain()).IsEmpty();

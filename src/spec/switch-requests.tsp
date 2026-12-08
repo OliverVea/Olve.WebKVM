@@ -33,8 +33,9 @@ model SwitchRequestReceipt {
  * Where a request is. A switch presses one request at a time, and the newest waiting request wins.
  *
  * - `pending`: accepted, waiting for its press.
- * - `pressing`: its press is being sent, or the service is waiting for the switch to confirm the input.
- * - `done`: the switch confirmed the input.
+ * - `pressing`: its press is being sent, or the service is waiting for the switch to report the input.
+ * - `done`: the switch reports the input. On `GET /api/events` the `switch.state` showing it always comes
+ *   before the request's `done`.
  * - `superseded`: a newer request for the same switch replaced it before it was pressed.
  * - `failed`: the XIAO did not answer, the switch never confirmed the input, or it was not pressed in
  *   time (a press never fires late); `problem` says which.

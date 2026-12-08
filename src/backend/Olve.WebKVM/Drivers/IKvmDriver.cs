@@ -10,9 +10,6 @@ namespace Olve.WebKVM.Drivers;
 /// </summary>
 public interface IKvmDriver
 {
-    /// <summary>The switch's state as its XIAO reports it; a failure means the XIAO did not answer.</summary>
-    Task<Result<KvmState>> ReadStateAsync(KvmSwitch kvmSwitch, CancellationToken cancellationToken);
-
     /// <summary>Switches to <paramref name="input"/> (from 1) by pressing its front button.</summary>
     Task<Result> SetInputAsync(KvmSwitch kvmSwitch, int input, CancellationToken cancellationToken);
 

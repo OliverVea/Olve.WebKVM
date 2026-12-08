@@ -13,19 +13,42 @@ public sealed class SwitchRequestTests : IDisposable
     private static readonly KvmSwitch Kvm = new(Id.New<KvmSwitch>(), "kvm-1", "HDMI KVM 1", 4);
 
     private readonly EntityStore<KvmSwitch> _switches = new([Kvm]);
-    private readonly EntityStore<SwitchObservation, Id<KvmSwitch>> _observations = new([new SwitchObservation(Kvm.Id, new KvmState(KvmPower.On, 1))]);
+    private readonly EntityStore<SwitchObservation, Id<KvmSwitch>> _store = new([]);
+    private readonly SwitchObservations _observations;
     private readonly FakeKvmDriver _driver = new();
     private readonly FakeTimeProvider _time = new();
     private readonly SwitchReconnects _reconnects = new();
+    private readonly CancellationTokenSource _stop = new();
     private readonly SwitchRequestQueue _queue;
 
-    public SwitchRequestTests() => _queue = new SwitchRequestQueue(new EntityStore<SwitchRequest>([]), _driver, _time);
+    public SwitchRequestTests()
+    {
+        _observations = new SwitchObservations(_store);
+        _observations.Set(new SwitchObservation(Kvm.Id, new KvmState(KvmPower.On, 1)));
+        _queue = new SwitchRequestQueue(new EntityStore<SwitchRequest>([]), _driver, _observations, _time);
+    }
 
-    public void Dispose() => _queue.Dispose();
+    public void Dispose()
+    {
+        _stop.Cancel();
+        _stop.Dispose();
+        _queue.Dispose();
+    }
+
+    // Follows the switch as SwitchMonitor does in the service, once its current state is observed: a press is
+    // confirmed only by the state the monitor observes.
+    private async Task FollowAsync()
+    {
+        var monitor = new SwitchMonitor(_switches, _observations, _driver, _reconnects, _time, NullLogger<SwitchMonitor>.Instance);
+        _ = monitor.FollowAsync(Kvm, _stop.Token);
+        var current = _driver.State;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await _observations.WaitUntilAsync(Kvm.Id, state => state == current, timeout.Token);
+    }
 
     private async Task<Contract.SwitchesRequestResponse> Request(int input, Id<KvmSwitch>? switchId = null)
     {
-        var handler = new RequestSwitchInputHandler(_switches, new SwitchService(_switches, _observations), _reconnects, _queue, _time);
+        var handler = new RequestSwitchInputHandler(_switches, new SwitchService(_switches, _store), _reconnects, _queue, _time);
         return await handler.HandleAsync(
             new Contract.SwitchesRequestRequest(switchId ?? Kvm.Id, new Contract.SwitchInput { Input = input }),
             CancellationToken.None);
@@ -41,6 +64,7 @@ public sealed class SwitchRequestTests : IDisposable
     [Test]
     public async Task Request_SwitchOn_AnswersAcceptedWithLocation_ThenDone()
     {
+        await FollowAsync();
         var accepted = (Contract.SwitchesRequestResponse.Accepted)await Request(3);
         await _queue.IdleAsync(Kvm.Id);
 
@@ -55,6 +79,7 @@ public sealed class SwitchRequestTests : IDisposable
     public async Task Request_AlreadyOnThatInput_IsPressedLikeAnyOther()
     {
         _driver.ActiveInput = 2;
+        await FollowAsync();
 
         var id = await Accepted(2);
         await _queue.IdleAsync(Kvm.Id);
@@ -66,6 +91,7 @@ public sealed class SwitchRequestTests : IDisposable
     [Test]
     public async Task Request_WhileOneIsPressing_TheNewestWaitingOneWins()
     {
+        await FollowAsync();
         _driver.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var first = await Accepted(2);
         await _driver.PressStarted.Task;
@@ -121,7 +147,7 @@ public sealed class SwitchRequestTests : IDisposable
     {
         _driver.Unreachable = true;
         var unknown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _observations.OnUpdated.Subscribe(e =>
+        _store.OnUpdated.Subscribe(e =>
         {
             if (e.After.State is null)
             {
@@ -148,6 +174,7 @@ public sealed class SwitchRequestTests : IDisposable
     [Test]
     public async Task Press_XiaoStopsAnswering_Fails()
     {
+        await FollowAsync();
         _driver.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var id = await Accepted(2);
         await _driver.PressStarted.Task;
@@ -165,6 +192,7 @@ public sealed class SwitchRequestTests : IDisposable
     [Test]
     public async Task Press_SwitchNeverConfirms_FailsAfterTheTimeout()
     {
+        await FollowAsync();
         _driver.TakesPresses = false;
         var id = await Accepted(2);
         await _driver.PressStarted.Task;
@@ -181,6 +209,7 @@ public sealed class SwitchRequestTests : IDisposable
     [Test]
     public async Task Waiting_NotPressedInTime_FailsAndIsNeverPressed()
     {
+        await FollowAsync();
         _driver.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await Accepted(2);
         await _driver.PressStarted.Task;
@@ -199,6 +228,7 @@ public sealed class SwitchRequestTests : IDisposable
     [Test]
     public async Task Finished_PastItsRetention_IsGone()
     {
+        await FollowAsync();
         var id = await Accepted(2);
         await _queue.IdleAsync(Kvm.Id);
 

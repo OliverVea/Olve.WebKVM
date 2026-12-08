@@ -27,6 +27,7 @@ public static class KvmServices
 
         // Observed state is memory only: every switch is unknown after a restart until its XIAO reports.
         services.AddSingleton(new EntityStore<SwitchObservation, Id<KvmSwitch>>([]));
+        services.AddSingleton<SwitchObservations>();
         services.AddSingleton<SwitchReconnects>();
         services.AddSingleton<IAsyncOnStartup, SwitchMonitor>();
         services.TryAddSingleton(TimeProvider.System);

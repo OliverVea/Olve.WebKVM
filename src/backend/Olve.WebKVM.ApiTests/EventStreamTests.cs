@@ -56,7 +56,7 @@ public class EventStreamTests(ApiTarget target)
     }
 
     [Test]
-    public async Task RequestInput_StreamsTheRequest_PendingPressingDone()
+    public async Task RequestInput_StreamsPendingPressing_ThenTheNewInput_ThenDone()
     {
         Skip.Unless(target.MayPress,
             $"Presses the '{ApiTarget.TestSwitchKey}' switch: runs in process, or with {ApiTarget.MayPressVariable}=1.");
@@ -73,23 +73,25 @@ public class EventStreamTests(ApiTarget target)
         var requestId = (await posted.ReadAsync<SwitchRequestReceiptBody>()).RequestId;
         await Assert.That(posted.Headers.Location?.OriginalString).IsEqualTo($"/api/switch-requests/{requestId}");
 
-        var statuses = new List<string>();
-        var switched = false;
-        while (statuses.LastOrDefault() is not ("done" or "failed" or "superseded") || (statuses[^1] == "done" && !switched))
+        // The request's statuses, and "switch.state" where the switch first reads the new input, as they arrive.
+        var seen = new List<string>();
+        while (seen.LastOrDefault() is not ("done" or "failed" or "superseded"))
         {
             var next = await events.NextAsync(timeout.Token);
             if (next.Type == "switch-request" && next.Read<SwitchRequestBody>() is { } changed && changed.RequestId == requestId)
             {
-                statuses.Add(changed.Status);
+                seen.Add(changed.Status);
             }
-            else if (next.Type == "switch.state" && next.Read<SwitchBody>() is { } state && state.Id == testSwitch.Id)
+            else if (next.Type == "switch.state" && next.Read<SwitchBody>() is { } state && state.Id == testSwitch.Id
+                && state.State == "on" && state.ActiveInput == input && !seen.Contains("switch.state"))
             {
-                switched |= state.State == "on" && state.ActiveInput == input;
+                seen.Add("switch.state");
             }
         }
 
-        await Assert.That(statuses).IsEquivalentTo(["pending", "pressing", "done"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(switched).IsTrue();
+        await Assert.That(seen).IsEquivalentTo(
+            ["pending", "pressing", "switch.state", "done"],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
     // The test switch as soon as it reads on: GET it, else wait for its switch.state. The stream is open

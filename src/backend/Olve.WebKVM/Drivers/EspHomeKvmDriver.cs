@@ -15,9 +15,6 @@ namespace Olve.WebKVM.Drivers;
 /// </remarks>
 public sealed class EspHomeKvmDriver(KvmSettings settings) : IKvmDriver
 {
-    public Task<Result<KvmState>> ReadStateAsync(KvmSwitch kvmSwitch, CancellationToken cancellationToken) =>
-        Task.FromResult<Result<KvmState>>(NotContacted(kvmSwitch, "read"));
-
     public Task<Result> SetInputAsync(KvmSwitch kvmSwitch, int input, CancellationToken cancellationToken) =>
         Task.FromResult<Result>(NotContacted(kvmSwitch, "switch"));
 

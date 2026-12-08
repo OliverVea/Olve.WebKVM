@@ -1,5 +1,4 @@
 using Olve.Utilities.AsyncOnStartup;
-using Olve.Utilities.Ids;
 using Olve.Utilities.Stores;
 using Olve.WebKVM.Drivers;
 
@@ -8,12 +7,13 @@ namespace Olve.WebKVM.Switches;
 /// <summary>
 /// Keeps each switch's <see cref="SwitchObservation"/>: follows its driver's event stream (the current state
 /// first, then each change) and marks the switch unknown when the stream ends, reconnecting after
-/// <see cref="ReconnectDelay"/> (<see cref="SwitchReconnects"/> says when). The only writer of observations, so a switch's observations change in the
-/// order its XIAO reported them.
+/// <see cref="ReconnectDelay"/> (<see cref="SwitchReconnects"/> says when). The only writer of observations,
+/// through <see cref="SwitchObservations"/>, so a switch's observations change in the order its XIAO reported
+/// them.
 /// </summary>
 public sealed class SwitchMonitor(
     EntityStore<KvmSwitch> switches,
-    EntityStore<SwitchObservation, Id<KvmSwitch>> observations,
+    SwitchObservations observations,
     IKvmDriver driver,
     SwitchReconnects reconnects,
     TimeProvider time,
@@ -68,7 +68,7 @@ public sealed class SwitchMonitor(
                 return;
             }
 
-            if (observations.TryGet(kvmSwitch.Id, out var last) && last?.State is not null)
+            if (observations.Latest(kvmSwitch.Id) is not null)
             {
                 logger.LogInformation("Switch {Key} stopped reporting; it reads unknown until its XIAO reconnects.", kvmSwitch.Key);
             }

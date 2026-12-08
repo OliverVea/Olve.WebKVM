@@ -22,7 +22,7 @@ public sealed class FakeKvmDriver : IKvmDriver
 
     public bool Unreachable { get; set; }
 
-    /// <summary>Whether a press changes the input the switch reads back.</summary>
+    /// <summary>Whether a press changes the input, and the event stream reports the change.</summary>
     public bool TakesPresses { get; set; } = true;
 
     /// <summary>When set, a press waits for it to complete.</summary>
@@ -46,11 +46,6 @@ public sealed class FakeKvmDriver : IKvmDriver
         }
     }
 
-    public Task<Result<KvmState>> ReadStateAsync(KvmSwitch kvmSwitch, CancellationToken cancellationToken) =>
-        Task.FromResult(Unreachable
-            ? Result.Failure<KvmState>([new ResultProblem("no answer")])
-            : Result.Success(State));
-
     public async Task<Result> SetInputAsync(KvmSwitch kvmSwitch, int input, CancellationToken cancellationToken)
     {
         PressStarted.TrySetResult();
@@ -72,6 +67,7 @@ public sealed class FakeKvmDriver : IKvmDriver
         if (TakesPresses)
         {
             ActiveInput = input;
+            Events.Writer.TryWrite(new KvmStateChanged(State));
         }
 
         return Result.Success();

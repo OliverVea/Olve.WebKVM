@@ -32,7 +32,7 @@ public sealed class SwitchMonitorTests : IDisposable
     }
 
     private Task Follow(IKvmDriver driver) =>
-        new SwitchMonitor(new EntityStore<KvmSwitch>([Kvm]), _observations, driver, _reconnects, _time, NullLogger<SwitchMonitor>.Instance)
+        new SwitchMonitor(new EntityStore<KvmSwitch>([Kvm]), new SwitchObservations(_observations), driver, _reconnects, _time, NullLogger<SwitchMonitor>.Instance)
             .FollowAsync(Kvm, _stop.Token);
 
     private ValueTask<KvmState?> Next() => _observed.Reader.ReadAsync(_timeout.Token);

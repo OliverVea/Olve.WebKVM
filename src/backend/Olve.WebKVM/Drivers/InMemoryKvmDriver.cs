@@ -17,14 +17,6 @@ public sealed class InMemoryKvmDriver : IKvmDriver
     private readonly Dictionary<string, int> _inputs = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<Subscriber> _subscribers = [];
 
-    public Task<Result<KvmState>> ReadStateAsync(KvmSwitch kvmSwitch, CancellationToken cancellationToken)
-    {
-        lock (_lock)
-        {
-            return Task.FromResult<Result<KvmState>>(StateOf(kvmSwitch.Key));
-        }
-    }
-
     public Task<Result> SetInputAsync(KvmSwitch kvmSwitch, int input, CancellationToken cancellationToken)
     {
         lock (_lock)

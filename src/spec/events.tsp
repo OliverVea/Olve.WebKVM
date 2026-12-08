@@ -28,7 +28,10 @@ model SwitchStateEvent {
   ...KvmSwitch;
 }
 
-/** A switch request changed status: the full request, as `GET /api/switch-requests/{requestId}` answers it. */
+/**
+ * A switch request changed status: the full request, as `GET /api/switch-requests/{requestId}` answers it.
+ * A pressed request's `done` comes after the `switch.state` that shows its input.
+ */
 model SwitchRequestEvent {
   type: "switch-request";
   ...SwitchRequest;
