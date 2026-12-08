@@ -3,7 +3,9 @@ using Microsoft.Extensions.Time.Testing;
 using Olve.Utilities.Ids;
 using Olve.Utilities.Stores;
 using Olve.WebKVM.Drivers;
+using Olve.WebKVM.Machines;
 using Olve.WebKVM.Requests;
+using Olve.WebKVM.Signals;
 using Olve.WebKVM.Switches;
 
 namespace Olve.WebKVM.UnitTests.Requests;
@@ -58,7 +60,7 @@ public sealed class SwitchRequestTests : IDisposable
 
     private async Task<Contract.SwitchesRequestResponse> Request(int input, Id<KvmSwitch>? switchId = null)
     {
-        var handler = new RequestSwitchInputHandler(_switches, new SwitchService(_switches, _store, TestDevices.Views(new([]))), _reconnects, _queue, _time);
+        var handler = new RequestSwitchInputHandler(_switches, new SwitchService(_switches, _store, TestDevices.Views(new([])), new SignalChecks(_store, new EntityStore<Machine>([]))), _reconnects, _queue, _time);
         return await handler.HandleAsync(
             new Contract.SwitchesRequestRequest(switchId ?? Kvm.Id, new Contract.SwitchInput { Input = input }),
             CancellationToken.None);

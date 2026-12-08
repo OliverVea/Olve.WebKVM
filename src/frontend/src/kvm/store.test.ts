@@ -27,7 +27,13 @@ describe("KvmStore snapshot", () => {
       fakeApi({
         listSwitches,
         listMachines: async () => [
-          { id: "m1", name: "Workstation", inputs: [{ switchId: "s1", input: 1 }] },
+          {
+            id: "m1",
+            name: "Workstation",
+            expectedSignals: [],
+            signalChecks: [],
+            inputs: [{ switchId: "s1", input: 1 }],
+          },
         ],
       }),
     );
@@ -152,6 +158,8 @@ describe("KvmStore requests", () => {
     store.putMachine({
       id: "m1",
       name: "Laptop",
+      expectedSignals: [],
+      signalChecks: [],
       inputs: [
         { switchId: "s1", input: 2 },
         { switchId: "s2", input: 2 },
@@ -173,7 +181,13 @@ describe("KvmStore requests", () => {
     );
     store.putSwitch(desk);
     store.putSwitch(usb);
-    store.putMachine({ id: "m1", name: "Laptop", inputs: [{ switchId: "s2", input: 2 }] });
+    store.putMachine({
+      id: "m1",
+      name: "Laptop",
+      expectedSignals: [],
+      signalChecks: [],
+      inputs: [{ switchId: "s2", input: 2 }],
+    });
 
     await store.switchAllHere("m1");
 
@@ -208,7 +222,13 @@ describe("KvmStore names", () => {
       ...desk,
       inputs: desk.inputs.map((i) => (i.input === 1 ? { ...i, label: "Workstation" } : i)),
     };
-    store.putMachine({ id: "m1", name: "Laptop", inputs: [{ switchId: "s1", input: 2 }] });
+    store.putMachine({
+      id: "m1",
+      name: "Laptop",
+      expectedSignals: [],
+      signalChecks: [],
+      inputs: [{ switchId: "s1", input: 2 }],
+    });
 
     expect(store.inputName(labelled, 1)).toBe("Workstation");
     expect(store.inputName(labelled, 2)).toBe("Laptop");

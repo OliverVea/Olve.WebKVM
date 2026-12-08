@@ -1,5 +1,5 @@
 import type { Page } from 'playwright-core';
-import { DESK } from './fixtures.ts';
+import { api, DESK } from './fixtures.ts';
 
 /**
  * One screen of the SPA to shoot. Each is taken on a desktop and a phone, light and dark, as
@@ -24,6 +24,67 @@ const panel = async (page: Page) => {
   await page.locator('log-panel .stream div').first().waitFor();
   await page.locator('log-panel .pill', { hasText: 'streaming' }).waitFor();
 };
+
+// The fixtures with Desk KVM's active input (Laptop) at 4:2:0 over TMDS where Laptop expects 4:4:4 over FRL.
+function degraded(): Record<string, unknown> {
+  const hint = 'Replug the HDMI cable at the PC.';
+  const check = {
+    switchId: DESK,
+    input: 2,
+    machineId: 'a1e0c3d2-0000-4000-8000-000000000001',
+    status: 'degraded',
+    mismatches: [
+      {
+        field: 'colorFormat',
+        expected: '4:4:4',
+        actual: '4:2:0',
+        reason: '4:2:0 instead of 4:4:4',
+        hint,
+      },
+      {
+        field: 'link',
+        expected: 'FRL',
+        actual: 'TMDS',
+        reason: 'TMDS instead of FRL',
+        hint,
+      },
+      {
+        field: 'dsc',
+        expected: 'DSC',
+        actual: 'no DSC',
+        reason: 'no DSC instead of DSC',
+        hint,
+      },
+    ],
+  };
+  type Signal = Record<string, unknown>;
+  type Input = { input: number; signal: Signal };
+  type Switch = { id: string; inputs: Input[]; outputSignal: Signal };
+  type Machine = { id: string; signalChecks: unknown[] };
+  const switches = (api['GET /api/switches'] as Switch[]).map((s) =>
+    s.id !== DESK
+      ? s
+      : {
+          ...s,
+          inputs: s.inputs.map((i) =>
+            i.input === 2
+              ? { ...i, signal: { ...i.signal, link: 'tmds', frlRate: null, dsc: false } }
+              : i,
+          ),
+          outputSignal: {
+            ...s.outputSignal,
+            colorFormat: 'ycbcr420',
+            link: 'tmds',
+            frlRate: null,
+          },
+          signalCheck: check,
+        },
+  );
+  const machines = (api['GET /api/machines'] as Machine[]).map((m) =>
+    m.id === check.machineId ? { ...m, signalChecks: [check] } : m,
+  );
+  return { 'GET /api/switches': switches, 'GET /api/machines': machines };
+}
 
 export const views: View[] = [
   {
@@ -56,6 +117,17 @@ export const views: View[] = [
         .nth(2)
         .click();
       await page.locator('switch-list .inbtn.switching').waitFor();
+    },
+  },
+  {
+    // Laptop's signal on Desk KVM fell back, as fortress's did on 2026-12-09: the warning on the switch and the machine.
+    name: 'signal-degraded',
+    path: '/',
+    signedIn: true,
+    api: degraded(),
+    ready: async (page) => {
+      await panel(page);
+      await page.locator('switch-list .mis').waitFor();
     },
   },
   {

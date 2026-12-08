@@ -2,7 +2,8 @@ import { ApiError } from "../api-client.js";
 import { escapeHtml } from "../base-element.js";
 import { newIdempotencyKey } from "../kvm/api.js";
 import { errorMessage } from "../kvm/messages.js";
-import type { KvmSwitch, SwitchTarget } from "../kvm/types.js";
+import { showsSignalOf, signalLine } from "../kvm/signal.js";
+import type { KvmSwitch, Machine, SwitchTarget } from "../kvm/types.js";
 import { LiveElement } from "./live-element.js";
 import { base } from "./styles.js";
 
@@ -29,7 +30,9 @@ type Editing =
 
 /**
  * `<settings-view>` — the switches, machines and presets: add, change and remove each; a device switch's device
- * reset to setup or offered new firmware; Add device. A remove, and a device reset, asks once more in place.
+ * reset to setup or offered new firmware; Add device. A machine shows the signal it expects on each switch, takes it
+ * from the live one ("Use current as expected", only while a switch shows the machine's signal) and drops it ("Clear
+ * expected"). A remove, a clear, and a device reset, asks once more in place.
  */
 export class SettingsView extends LiveElement {
   static readonly tagName = "settings-view";
@@ -48,6 +51,7 @@ export class SettingsView extends LiveElement {
       .small { appearance: none; cursor: pointer; font: inherit; font-size: .78rem; font-weight: 600; color: var(--accent);
         background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; white-space: nowrap; }
       .small.danger { color: var(--warn); }
+      .small:disabled { opacity: .45; cursor: default; }
       .small:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       .prow { flex-wrap: wrap; }
       form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 13px;
@@ -160,8 +164,12 @@ export class SettingsView extends LiveElement {
       .map((set) =>
         this.editing?.section === section && this.editing.id === set.id
           ? this.targetForm(section, this.editing.form)
-          : `<div class="prow"><div class="meta"><div class="pn">${escapeHtml(set.name)}</div><div class="pd">${this.where(set.inputs)}</div></div>
-            <div class="actions"><button class="small" data-edit="${section}" data-id="${set.id}">Edit</button>${this.confirmable(
+          : `<div class="prow"><div class="meta"><div class="pn">${escapeHtml(set.name)}</div><div class="pd">${this.where(set.inputs)}</div>${
+              section === "machines" ? this.expected(set as Machine) : ""
+            }</div>
+            <div class="actions"><button class="small" data-edit="${section}" data-id="${set.id}">Edit</button>${
+              section === "machines" ? this.signalButtons(set as Machine) : ""
+            }${this.confirmable(
               `remove-${set.id}`,
               "Remove",
               "Remove",
@@ -178,6 +186,33 @@ export class SettingsView extends LiveElement {
       ${rows}${adding}
       ${adding ? "" : `<button class="ghost" data-add="${section}" data-focus="add-${section}">+ Add ${noun}</button>`}
     </div>${note ? `<p class="note" role="status">${escapeHtml(note)}</p>` : ""}</div></section>`;
+  }
+
+  // A line per switch the machine expects a signal on: `Desk KVM: 4K120 · 4:4:4 · 24-bit · FRL 2 · DSC`.
+  private expected(machine: Machine): string {
+    const { store } = this.app;
+    return machine.expectedSignals
+      .map((e) => {
+        const name = store.switches.get(e.switchId)?.name ?? "Switch";
+        return `<div class="pd tnum">${escapeHtml(name)}: ${escapeHtml(signalLine(e.signal) ?? "—")}</div>`;
+      })
+      .join("");
+  }
+
+  private signalButtons(machine: Machine): string {
+    const shows = showsSignalOf(machine, this.app.store.switches);
+    const use = shows
+      ? `<button class="small" data-expect="${machine.id}" data-focus="expect-${machine.id}">Use current as expected</button>`
+      : `<button class="small" disabled title="No switch shows this machine's signal now: switch to it first">Use current as expected</button>`;
+    const clear = machine.expectedSignals.length
+      ? this.confirmable(
+          `clear-${machine.id}`,
+          "Clear expected",
+          "Clear",
+          `data-clear="${machine.id}"`,
+        )
+      : "";
+    return `${use}${clear}`;
   }
 
   private where(targets: SwitchTarget[]): string {
@@ -235,6 +270,8 @@ export class SettingsView extends LiveElement {
       "[data-remove]",
       (b) => void this.removeItem(b.dataset.remove as Section, b.dataset.id as string),
     );
+    on("[data-expect]", (b) => void this.expectCurrent(b.dataset.expect as string));
+    on("[data-clear]", (b) => void this.clearExpected(b.dataset.clear as string));
     on(
       "[data-reset]",
       (b) =>
@@ -411,6 +448,37 @@ export class SettingsView extends LiveElement {
       this.notes[section] = "";
     } catch (error) {
       this.notes[section] = errorMessage(error);
+    }
+    this.invalidate();
+  }
+
+  private async expectCurrent(id: string): Promise<void> {
+    const { api, store } = this.app;
+    try {
+      store.putMachine(await api.expectCurrent(id));
+      this.notes.machines = "";
+    } catch (error) {
+      this.notes.machines = errorMessage(error);
+    }
+    this.invalidate();
+  }
+
+  private async clearExpected(id: string): Promise<void> {
+    const { api, store } = this.app;
+    this.confirming = null;
+    const machine = store.machines.get(id);
+    if (!machine) return;
+    try {
+      store.putMachine(
+        await api.updateMachine(id, {
+          name: machine.name,
+          inputs: machine.inputs,
+          expectedSignals: [],
+        }),
+      );
+      this.notes.machines = "";
+    } catch (error) {
+      this.notes.machines = errorMessage(error);
     }
     this.invalidate();
   }

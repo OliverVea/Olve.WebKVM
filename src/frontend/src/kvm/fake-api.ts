@@ -1,7 +1,27 @@
 // Test support: a KvmApi whose every call is a stub a test can replace, and switches to feed it. Not part of the
 // app's bundle: only tests import it.
 import type { KvmApi } from "./api.js";
-import type { KvmSwitch, SwitchInputStatus, SwitchLogLine, SwitchRequest } from "./types.js";
+import type {
+  KvmSwitch,
+  SwitchInputStatus,
+  SwitchLogLine,
+  SwitchRequest,
+  VideoSignal,
+} from "./types.js";
+
+/** A signal the log hasn't told anything of. */
+export const unknownSignal: VideoSignal = {
+  vic: null,
+  resolution: null,
+  refreshHz: null,
+  colorFormat: null,
+  colorDepth: null,
+  link: null,
+  frlRate: null,
+  dsc: null,
+  quantization: null,
+  dynamicRange: null,
+};
 
 function unanswered(name: string) {
   return () => Promise.reject(new Error(`The fake API has no ${name}.`));
@@ -24,6 +44,7 @@ export function fakeApi(overrides: Partial<KvmApi> = {}): KvmApi {
     createMachine: unanswered("createMachine"),
     updateMachine: unanswered("updateMachine"),
     deleteMachine: unanswered("deleteMachine"),
+    expectCurrent: unanswered("expectCurrent"),
     createPreset: unanswered("createPreset"),
     updatePreset: unanswered("updatePreset"),
     deletePreset: unanswered("deletePreset"),
@@ -44,6 +65,7 @@ export function testSwitch(id: string, key: string, values: Partial<KvmSwitch> =
     input: i + 1,
     label: null,
     source: "receiving",
+    signal: unknownSignal,
   }));
   return {
     id,
@@ -56,6 +78,8 @@ export function testSwitch(id: string, key: string, values: Partial<KvmSwitch> =
     activeInput: 1,
     inputs,
     output: "transmitting",
+    outputSignal: unknownSignal,
+    signalCheck: null,
     ...values,
   };
 }

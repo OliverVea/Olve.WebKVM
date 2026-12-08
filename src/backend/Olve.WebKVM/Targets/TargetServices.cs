@@ -2,6 +2,7 @@ using Olve.Utilities.AsyncOnStartup;
 using Olve.Utilities.Stores;
 using Olve.WebKVM.Machines;
 using Olve.WebKVM.Presets;
+using Olve.WebKVM.Signals;
 using Olve.WebKVM.Stores;
 using Olve.WebKVM.Switches;
 
@@ -22,6 +23,7 @@ public static class TargetServices
             provider.GetRequiredService<EntityStore<KvmSwitch>>(),
             "machine"));
         services.AddSingleton<MachineCreateReplays>();
+        services.AddSingleton<SignalChecks>();
         services.AddEntityStorePersistence<Machine>(
             key: "machines.json",
             serialize: TargetSnapshots.Write,

@@ -7,6 +7,7 @@ import "./device-setups.tsp";
 import "./machines.tsp";
 import "./presets.tsp";
 import "./switch-logs.tsp";
+import "./signals.tsp";
 
 using Http;
 using SSE;
@@ -91,6 +92,15 @@ model SwitchLogEvent {
 }
 
 /**
+ * A switch's signal check became `degraded`, or its mismatches changed while it stayed degraded: the check. Sent
+ * after the `switch.state` and `machine.changed` that show it. Its end (`ok` or `pending`) shows in those alone.
+ */
+model SignalDegradedEvent {
+  type: "signal.degraded";
+  ...SignalCheck;
+}
+
+/**
  * Events may have been missed (a `Last-Event-ID` that is not the latest event's: from another epoch, older,
  * or not one this run issued): re-read `GET /api/switches`, `GET /api/machines`, `GET /api/presets`, any request
  * being waited on, and each log being shown: `GET /api/switches/{id}/log` with `after` the last line you have.
@@ -128,6 +138,7 @@ union KvmEvent {
   @TypeSpec.Events.contentType("application/json") `preset.changed`: PresetChangedEvent,
   @TypeSpec.Events.contentType("application/json") `preset.removed`: PresetRemovedEvent,
   @TypeSpec.Events.contentType("application/json") `switch.log`: SwitchLogEvent,
+  @TypeSpec.Events.contentType("application/json") `signal.degraded`: SignalDegradedEvent,
   @TypeSpec.Events.contentType("application/json") resync: StreamResync,
 }
 
@@ -136,7 +147,8 @@ interface Events {
   /**
    * The live state as server-sent events: `hello` first, then a `switch.state`, `switch.removed`,
    * `switch-request`, `device-setup`, `machine.changed`, `machine.removed`, `preset.changed`, `preset.removed` or
-   * `switch.log` per change, and a `heartbeat` while idle. Ids are `<epoch>-<seq>` and nothing is
+   * `switch.log` per change, a `signal.degraded` per signal falling short of a machine's expected one, and a
+   * `heartbeat` while idle. Ids are `<epoch>-<seq>` and nothing is
    * replayed: a reconnect whose `Last-Event-ID` is not the latest event's id (from another epoch, older, or
    * not one this run issued) gets `resync` after `hello`. A client 256 events behind is disconnected and re-reads on reconnect. The stream
    * ends when the service stops.

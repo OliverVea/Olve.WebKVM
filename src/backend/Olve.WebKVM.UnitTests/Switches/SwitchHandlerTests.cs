@@ -3,7 +3,9 @@ using Olve.Utilities.Ids;
 using Olve.Utilities.Stores;
 using Olve.WebKVM.Devices;
 using Olve.WebKVM.Drivers;
+using Olve.WebKVM.Machines;
 using Olve.WebKVM.Requests;
+using Olve.WebKVM.Signals;
 using Olve.WebKVM.Switches;
 
 namespace Olve.WebKVM.UnitTests.Switches;
@@ -25,7 +27,7 @@ public sealed class SwitchHandlerTests : IDisposable
     {
         _queue = new SwitchRequestQueue(new EntityStore<SwitchRequest>([]), _switches, new FakeKvmDriver(), new SwitchObservations(_observations), _time);
         _catalog = new SwitchCatalog(_switches, _queue);
-        _service = new SwitchService(_switches, _observations, TestDevices.Views(_devices));
+        _service = new SwitchService(_switches, _observations, TestDevices.Views(_devices), new SignalChecks(_observations, new EntityStore<Machine>([])));
         _replays = new SwitchCreateReplays(_time);
     }
 

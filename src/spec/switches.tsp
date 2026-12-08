@@ -3,6 +3,7 @@ import "@olivervea/typespec-csharp";
 import "./errors.tsp";
 import "./ids.tsp";
 import "./switch-requests.tsp";
+import "./signals.tsp";
 import "./shared/kvm.tsp";
 
 using Http;
@@ -175,11 +176,17 @@ enum OutputSink {
   transmitting,
 }
 
-/** One input of a switch: its label and its source. */
+/** One input of a switch: its label, its source and its signal. */
 model SwitchInputStatus {
   input: Shared.KvmInput;
   label: string | null;
   source: InputSource;
+
+  /**
+   * What the serial log last told of the signal into this input: its `vic`, `resolution`, `refreshHz`, `link`,
+   * `frlRate` and `dsc` where the log gives them; the KC-KVM842 logs the other fields only for the output.
+   */
+  signal: VideoSignal;
 }
 
 /** One of the switches a XIAO controls: an HDMI KVM or the USB 3.0 switch. */
@@ -200,6 +207,19 @@ model KvmSwitch {
 
   /** The output's monitor; observed as the sources are. */
   output: OutputSink;
+
+  /**
+   * What the serial log last told of the signal out to the monitor: the active input's picture, on the output's own
+   * link. `dsc` is always null here: the log reports DSC only on inputs. Observed as the sources are, and all null
+   * again after a `Routing Change` until the output's lines for the new input arrive.
+   */
+  outputSignal: VideoSignal;
+
+  /**
+   * The active input checked against the expected signal of the machine on it; null when no machine on the active
+   * input expects a signal on this switch. The switch is degraded while its `status` is `degraded`.
+   */
+  signalCheck: SignalCheck | null;
 }
 
 /** The command was accepted; what follows shows on the switch (`GET /api/events`). */

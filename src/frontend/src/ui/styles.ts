@@ -42,6 +42,8 @@ export const base = `
   .apply:focus-visible, .ghost:focus-visible, .link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .apply:disabled { opacity: .45; cursor: default; }
   .hp { font-size: .68rem; font-weight: 600; color: var(--good); margin-left: 6px; }
+  .warn-ic { width: 18px; height: 18px; color: var(--warn); flex: none; display: inline-block; vertical-align: -3px; }
+  .pn .warn-ic { width: 15px; height: 15px; margin-left: 6px; }
   .ghost {
     background: transparent; color: var(--accent); border: 1px dashed var(--line); font: inherit; font-weight: 600;
     font-size: .82rem; cursor: pointer; border-radius: 9px; padding: 8px 14px; width: 100%; margin-top: 2px;

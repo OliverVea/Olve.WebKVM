@@ -82,10 +82,13 @@ listening() {
   return 1
 }
 
-start inmemory "${auth[@]}" Kvm__Driver=InMemory Auth__Tokens__scenarios="$scenario_hash"
+start inmemory "${auth[@]}" Kvm__Driver=InMemory
 start esphome "${auth[@]}" Kvm__Driver=EspHome "${xiao[@]}"
+# For wkvm: each switch acts like a KC-KVM842, its serial log telling the HDMI signal (the signal scenarios).
+start simulated "${auth[@]}" Kvm__Driver=InMemory Kvm__InMemory__Simulate=true Auth__Tokens__scenarios="$scenario_hash"
 url=$(listening inmemory)
 esphome_url=$(listening esphome)
+simulated_url=$(listening simulated)
 # The PWA and caching tests skip on a target without the SPA; here it must be there.
 curl -fsS -o /dev/null "$url/" || { echo "The app serves no SPA at $url/" >&2; exit 1; }
 
@@ -95,5 +98,6 @@ API_BASE_URL="$url" API_ESPHOME_BASE_URL="$esphome_url" \
   API_SIGNING_KEY="$key" API_ISSUER=api-test API_AUDIENCE=api-test API_MAY_PRESS=1 API_FAKE_DEVICES=1 \
   dotnet test --project src/backend/Olve.WebKVM.ApiTests
 
-# wkvm from the app's own /download, against the InMemory app: it drives no hardware, so the @presses scenarios run.
-WKVM_TOKEN="$scenario_token" WKVM_SCENARIO_MAY_PRESS=1 tools/cli-scenarios.sh "$url"
+# wkvm from the app's own /download, against the simulating InMemory app: it drives no hardware, so the @presses
+# scenarios run.
+WKVM_TOKEN="$scenario_token" WKVM_SCENARIO_MAY_PRESS=1 tools/cli-scenarios.sh "$simulated_url"

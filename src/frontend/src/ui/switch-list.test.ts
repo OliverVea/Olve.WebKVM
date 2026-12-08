@@ -1,16 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api-client.js";
-import { settle, testRequest, testSwitch } from "../kvm/fake-api.js";
+import { settle, testRequest, testSwitch, unknownSignal } from "../kvm/fake-api.js";
 import { fakeApp, mount } from "./fake-app.js";
 
 const desk = testSwitch("s1", "desk-kvm", {
   name: "Desk KVM",
   activeInput: 2,
   inputs: [
-    { input: 1, label: "Workstation", source: "receiving" },
-    { input: 2, label: "Laptop", source: "receiving" },
-    { input: 3, label: null, source: "detected" },
-    { input: 4, label: null, source: "none" },
+    { input: 1, label: "Workstation", source: "receiving", signal: unknownSignal },
+    { input: 2, label: "Laptop", source: "receiving", signal: unknownSignal },
+    { input: 3, label: null, source: "detected", signal: unknownSignal },
+    { input: 4, label: null, source: "none", signal: unknownSignal },
   ],
 });
 

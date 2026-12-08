@@ -11,7 +11,8 @@ namespace Olve.WebKVM.Drivers;
 /// Development (<c>appsettings.Development.json</c>) and the tests run it. <see cref="Simulating"/> makes one that acts
 /// like a KC-KVM842 (<c>Kvm:InMemory:Simulate</c>): sources on inputs 1 to 3 and none on input 4, a monitor on the
 /// output, the controller's serial log as numbered lines (sent again on each connect, as a XIAO does), and
-/// <see cref="PressDelay"/> per press.
+/// <see cref="PressDelay"/> per press. Input 1 sends 4K120 4:4:4 over FRL with DSC and input 2 4K120 4:2:0 over TMDS,
+/// in the lines prod's KVM logged for fortress before and after its fallback on 2026-12-09; input 3 tells no signal.
 /// </summary>
 public sealed class InMemoryKvmDriver : IKvmDriver
 {
@@ -55,7 +56,10 @@ public sealed class InMemoryKvmDriver : IKvmDriver
             _inputs[kvmSwitch.Id] = input;
             if (_simulating is not null && input <= OutputPort)
             {
-                Send(kvmSwitch.Id, Serial(kvmSwitch, $"Routing Change Port{OutputPort - input}=>TxA"));
+                foreach (var line in Routed(kvmSwitch, input))
+                {
+                    Send(kvmSwitch.Id, line);
+                }
             }
 
             Send(kvmSwitch.Id, new KvmStateChanged(StateOf(kvmSwitch.Id)));
@@ -152,9 +156,44 @@ public sealed class InMemoryKvmDriver : IKvmDriver
             }
         }
 
-        var active = _inputs.GetValueOrDefault(kvmSwitch.Id, 1);
-        _ = Serial(kvmSwitch, $"Routing Change Port{OutputPort - active}=>TxA");
+        _ = Routed(kvmSwitch, _inputs.GetValueOrDefault(kvmSwitch.Id, 1));
         return log;
+    }
+
+    // Under _lock. The routing change to the input, then the signal it sends.
+    private List<KvmLogLine> Routed(KvmSwitch kvmSwitch, int input)
+    {
+        var port = OutputPort - input;
+        string[] signal = input switch
+        {
+            1 =>
+            [
+                $"Port{port}:Rx FRL 0->2, set 1",
+                $"Port{port}:DSC detected, 7",
+                $"Port{port}:Get Vic = [76]",
+                "Port4:Get Vic = [76]",
+                "Port4:Y1Y0 = 2,2",
+                "Port4:Tx Pixel Frequency = 593, 24bit, Lane = 600",
+                "Port4:new FRL2 Manual Trigger",
+                "Port4:PlugTxStable",
+                "Port4:FRL2 Success",
+                "118:1,1,0,1920,0,2200,0,1, 1,0,8191,0,0,0,  0x2,0x22,0xed,0x1c,0x23",
+            ],
+            2 =>
+            [
+                $"Port{port}:Rx FRL 2->0, set 1",
+                $"Port{port}:Get Vic = [76]",
+                "Port4:Get Vic = [76]",
+                "Port4:Y1Y0 = 3,2",
+                "Port4:Rate 2->0",
+                "Port4:Tx Pixel Frequency = 593, 24bit, Lane = 593",
+                "Port4:Normal TMDS setup",
+                "Port4:PlugTxStable",
+                "118:1,1,0,1920,2160,2200,2250,120, 8,10,72,88,44,148,  0x4,0x0,0x0,0x0,0x20",
+            ],
+            _ => [],
+        };
+        return [Serial(kvmSwitch, $"Routing Change Port{port}=>TxA"), .. signal.Select(text => Serial(kvmSwitch, text))];
     }
 
     // Under _lock. Numbers the line and keeps it in the switch's log.

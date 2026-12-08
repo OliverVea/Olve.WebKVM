@@ -1,6 +1,7 @@
 import {
   machinesCreate,
   machinesDelete,
+  machinesExpectCurrent,
   machinesUpdate,
   presetsCreate,
   presetsDelete,
@@ -16,6 +17,7 @@ import { table } from '../output';
 import type { Command, CommandContext } from '../registry';
 import { listSwitches, parseTargets, resolveMachine, resolvePreset } from '../resolve';
 import { requestMachine, requestPreset } from '../requests';
+import { machineSignalLines } from '../signal';
 import { machinesList, presetsList } from '@api/index';
 
 type Set = Machine | Preset;
@@ -155,9 +157,15 @@ function commandsOf(kind: Kind, shortcut: { noun: string; summary: string }): Co
           listSwitches(ctx),
         ]);
         ctx.out.emit(item, () =>
-          ctx.out.lines(
-            table(['NAME', 'INPUTS'], [[item.name, targetsCell(item.inputs, switches)]]),
-          ),
+          ctx.out.lines([
+            ...table(
+              ['NAME', 'INPUTS'],
+              [[item.name, targetsCell(item.inputs, switches)]],
+            ),
+            ...(kind === machine
+              ? ['', ...machineSignalLines(item as Machine, switches)]
+              : []),
+          ]),
         );
       },
     },
@@ -185,17 +193,47 @@ function commandsOf(kind: Kind, shortcut: { noun: string; summary: string }): Co
       verb: 'set',
       operands: 1,
       options: ['name', 'input'],
-      flags: n === 'preset' ? ['current'] : [],
-      summary: `Rename a ${n} or replace its inputs: wkvm ${n} set <${n}> [--name ...] [--input <switch>=<input> ...]`,
+      flags: n === 'preset' ? ['current'] : ['expect-current', 'clear-expected'],
+      summary:
+        n === 'preset'
+          ? `Rename a preset or replace its inputs: wkvm preset set <preset> [--name ...] [--input <switch>=<input> ...]`
+          : `Rename a machine, replace its inputs or its expected signal: wkvm machine set <machine> [--name ...] [--input <switch>=<input> ...] [--expect-current | --clear-expected]`,
+      detail:
+        n === 'preset'
+          ? undefined
+          : `wkvm machine set <machine> [--name ...] [--input <switch>=<input> ...] [--expect-current | --clear-expected]
+
+  --expect-current  Expect the signal the machine sends now, on each switch that shows it (its input
+                    active, its signal settled); exit 1 when none does. Nothing is pressed.
+  --clear-expected  Expect no signal: no switch checks the machine's signal.`,
       async run(ctx) {
         const item = await kind.resolve(ctx, ctx.args.operand(0)!);
-        const inputs = (await inputsOf(kind, ctx, false)) ?? item.inputs;
-        const updated = await kind.update(
-          ctx,
-          item.id,
-          ctx.args.option('name') ?? item.name,
-          inputs,
-        );
+        const expectCurrent = n === 'machine' && ctx.args.flag('expect-current');
+        const clearExpected = n === 'machine' && ctx.args.flag('clear-expected');
+        if (expectCurrent && clearExpected)
+          throw new UsageError('Give --expect-current or --clear-expected, not both.');
+        const name = ctx.args.option('name');
+        const given = await inputsOf(kind, ctx, false);
+        let updated: Set = item;
+        if (name !== undefined || given !== undefined || !expectCurrent) {
+          updated = clearExpected
+            ? await call(
+                machinesUpdate({
+                  client: ctx.api,
+                  path: { id: item.id },
+                  body: {
+                    name: name ?? item.name,
+                    inputs: given ?? item.inputs,
+                    expectedSignals: [],
+                  },
+                }),
+              )
+            : await kind.update(ctx, item.id, name ?? item.name, given ?? item.inputs);
+        }
+        if (expectCurrent)
+          updated = await call(
+            machinesExpectCurrent({ client: ctx.api, path: { id: item.id } }),
+          );
         ctx.out.emit(updated, () => ctx.out.line(`Saved ${updated.name}.`));
       },
     },

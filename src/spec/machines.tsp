@@ -4,6 +4,7 @@ import "./errors.tsp";
 import "./ids.tsp";
 import "./switches.tsp";
 import "./switch-requests.tsp";
+import "./signals.tsp";
 
 using Http;
 using Olve.CSharp;
@@ -24,6 +25,14 @@ model MachineSettings {
   @minItems(1)
   @maxItems(32)
   inputs: SwitchTarget[];
+
+  /**
+   * The signal the machine should send on some of the switches it sits on, at most one per switch and only for
+   * switches in `inputs`, replacing the ones it has; `[]` clears them. Absent, the machine keeps them, but for switches
+   * no longer in `inputs`.
+   */
+  @maxItems(32)
+  expectedSignals?: MachineExpectedSignal[];
 }
 
 /**
@@ -36,6 +45,15 @@ model Machine {
 
   /** Empty once every switch it sat on was removed. */
   inputs: SwitchTarget[];
+
+  /** Configuration, as `inputs` is: a switch's entry goes when the switch leaves `inputs`. */
+  expectedSignals: MachineExpectedSignal[];
+
+  /**
+   * Observed, never stored: one check per switch with an expected signal whose active input is the machine's. The
+   * machine is degraded while any check's `status` is `degraded`. A change here sends `machine.changed`.
+   */
+  signalChecks: SignalCheck[];
 }
 
 /** The machine was added; `Location` is `/api/machines/{id}`. */
@@ -76,6 +94,15 @@ interface Machines {
   /** Removes a machine. A repeat answers 404. */
   @route("{id}")
   @delete delete(@path id: MachineId): NoContentResponse | NotFound;
+
+  /**
+   * "Use current as expected": for each switch the machine sits on whose active input is the machine's and whose
+   * signal has settled, sets the machine's expected signal on that switch to the live signal's known fields (as
+   * `SignalCheck` reads it), replacing what it expected there. Other switches keep theirs. Nothing is pressed. 409
+   * when no switch the machine sits on is active on its input with a settled signal.
+   */
+  @route("{id}/expected-signals/current")
+  @post expectCurrent(@path id: MachineId): Machine | NotFound | Conflict;
 
   /**
    * "Switch all here": asks every switch the machine sits on to change to its input.

@@ -2,13 +2,15 @@ import { ApiError } from "../api-client.js";
 import { escapeHtml } from "../base-element.js";
 import { newIdempotencyKey } from "../kvm/api.js";
 import { errorMessage } from "../kvm/messages.js";
-import type { SwitchTarget } from "../kvm/types.js";
+import { checkSummary, warnIcon } from "../kvm/signal.js";
+import type { Machine, SwitchTarget } from "../kvm/types.js";
 import { LiveElement } from "./live-element.js";
 import { base } from "./styles.js";
 
 /**
  * `<target-list kind="machines">` — each machine with where it sits ("Desk → 1 · USB → 1"), marked active when
- * every switch shows it, and "Switch all here". `<target-list kind="presets">` — each preset with Apply, and
+ * every switch shows it, a warning icon when its signal falls short on a switch (the mismatches and the fix in its
+ * tooltip), and "Switch all here". `<target-list kind="presets">` — each preset with Apply, and
  * "New preset from current inputs", which asks for a name in place.
  */
 export class TargetList extends LiveElement {
@@ -55,7 +57,8 @@ export class TargetList extends LiveElement {
         const button = machines
           ? `<button class="apply" data-id="${set.id}" data-focus="${set.id}"${active ? " disabled" : ""}>Switch all here</button>`
           : `<button class="apply" data-id="${set.id}" data-focus="${set.id}">Apply</button>`;
-        return `<div class="prow"><div class="meta"><div class="pn">${escapeHtml(set.name)}${active ? ' <span class="hp">active</span>' : ""}</div><div class="pd">${this.where(set.inputs)}</div></div>${button}</div>`;
+        const warning = machines ? this.warning(set as Machine) : "";
+        return `<div class="prow"><div class="meta"><div class="pn">${escapeHtml(set.name)}${active ? ' <span class="hp">active</span>' : ""}${warning}</div><div class="pd">${this.where(set.inputs)}</div></div>${button}</div>`;
       })
       .join("");
     const empty =
@@ -68,6 +71,17 @@ export class TargetList extends LiveElement {
       ${machines ? "" : this.newPreset()}
       ${note ? `<p class="note" role="status">${escapeHtml(note)}</p>` : ""}
     </div>`;
+  }
+
+  // The machine's degraded checks, one sentence per switch, as the icon's tooltip.
+  private warning(machine: Machine): string {
+    const { store } = this.app;
+    const degraded = machine.signalChecks.filter((c) => c.status === "degraded");
+    if (degraded.length === 0) return "";
+    const title = degraded
+      .map((c) => `${store.switches.get(c.switchId)?.name ?? "Switch"}: ${checkSummary(c)}`)
+      .join(" ");
+    return warnIcon(title);
   }
 
   private newPreset(): string {

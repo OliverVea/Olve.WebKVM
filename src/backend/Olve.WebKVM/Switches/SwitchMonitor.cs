@@ -116,7 +116,7 @@ public sealed class SwitchMonitor(
                         _ = Write(cancellationToken, () => kept = logs.Append(current.Id, line));
                         if (kept is not null && line is { Source: KvmLogSource.Serial, Replay: false })
                         {
-                            nextSignals = SignalParser.Apply(nextSignals, line.Text);
+                            nextSignals = SignalParser.Apply(nextSignals, line.Text, next is { Power: KvmPower.On } on ? on.ActiveInput : null);
                         }
                     }
 
