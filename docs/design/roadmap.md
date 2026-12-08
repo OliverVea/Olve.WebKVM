@@ -22,3 +22,11 @@ Not planned yet; kept so the design leaves room for it.
   and the setup network's missing internet need working out first ([device-link.md](device-link.md)).
 - **Automatic machine recognition.** WebKVM tells which machine sits on each input by itself, from what the switch
   shows, never from software on the machines. (Wording to confirm: the earlier entry wasn't found.)
+- **Cabling and signal diagnostics from the serial log.** The KC-KVM842's controller logs HDMI events while it
+  runs, not only at boot (seen 2026-12-08): a monitor on the output (`PlugTxHpdAntiDither`, `PlugTxEdid`, then the
+  EDID read with its modes), a source locking on an input (`PortN:Lock`, `RxReceiving`) and video going out
+  (`PlugTxTransmitVideo`). `PortN` is input 4 − N; `Port4` is the output. WebKVM could turn these into plain
+  warnings: no monitor on the output; nothing on input N; a source on input N but no signal (asleep). Swapped HDMI
+  in and out cables would show at once: at the bench, the log had no output events at all until the monitor went
+  into HDMI OUT. The device link already carries the serial log (`serial`), so this is parsing in the service. It
+  feeds automatic machine recognition (above): which inputs have a machine on them, and whether it is awake.
