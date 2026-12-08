@@ -1,9 +1,9 @@
-import { chmodSync, renameSync, writeFileSync } from 'node:fs';
 import { cliDownloadsDownload } from '@api/index';
 import { call } from '../api';
 import { VERSION } from '../cli';
 import { CliError, describe } from '../errors';
 import type { Command } from '../registry';
+import { replaceBinary } from '../replace';
 
 /** The download for the platform this binary runs on, as install.sh and install.ps1 pick it. */
 export function assetFor(platform: string, arch: string): string | undefined {
@@ -35,11 +35,8 @@ export const updateCommand: Command = {
       cliDownloadsDownload({ client: ctx.api, path: { asset }, parseAs: 'arrayBuffer' }),
     );
     const target = process.execPath;
-    const temp = `${target}.new`;
     try {
-      writeFileSync(temp, new Uint8Array(bytes as unknown as ArrayBuffer));
-      chmodSync(temp, 0o755);
-      renameSync(temp, target);
+      replaceBinary(target, new Uint8Array(bytes as unknown as ArrayBuffer));
     } catch (error) {
       throw new CliError(`Could not replace ${target}: ${describe(error)}`);
     }
