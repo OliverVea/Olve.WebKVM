@@ -322,6 +322,10 @@ rustup installs on first use. It needs bun and rustup. A tree without `firmware/
 pipeline's `firmware-test` is then skipped. The pipeline doesn't build the firmware image (`firmware/xiao`): that
 needs ESP-IDF (`firmware/README.md`, "Toolchain") in a build image of its own.
 
+**Known gap: the deployed image ships no firmware.** The Dockerfile copies nothing into `Devices:FirmwareDirectory`,
+so a deployment offers no update (`updateAvailable` stays empty and `…/device/update` has nothing to send).
+Devices are flashed by hand until the pipeline builds the image (docs/design/device-link.md, "Firmware image").
+
 ## Deploy
 
 `.pipelines/pipeline.ts` on Olve.Pipelines v2 (pipeline "Olve.WebKVM"); pushing to `main` deploys.
