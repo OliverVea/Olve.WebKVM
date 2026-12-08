@@ -5,8 +5,12 @@
 //! Events go to the link's channel, tagged with the socket's generation so a late event of an old socket is
 //! dropped. Binary frames (firmware) are handed to `on_binary` in the client's own task, so a slow flash write
 //! holds back the socket instead of filling RAM.
+//!
+//! The client (1.5) posts `ERROR` before it sets the error's type, with only the upgrade's HTTP status and the
+//! message filled in; `DISCONNECTED` follows with the transport's error. A failure goes to the link at
+//! `DISCONNECTED`, with the status from `ERROR`.
 
-use std::ffi::{c_void, CString};
+use std::ffi::{c_void, CStr, CString};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
@@ -38,6 +42,8 @@ struct Context {
     on_binary: BinaryHandler,
     message: Vec<u8>,
     binary_message: bool,
+    /// Set at `ERROR`: the upgrade's HTTP status, if one came, and the client's message.
+    failure: Option<(Option<i32>, String)>,
 }
 
 pub struct WsClient {
@@ -90,6 +96,7 @@ impl WsClient {
             on_binary,
             message: Vec::new(),
             binary_message: false,
+            failure: None,
         }));
         let handle = unsafe { esp_websocket_client_init(&config) };
         if handle.is_null() {
@@ -148,20 +155,22 @@ unsafe extern "C" fn on_event(arg: *mut c_void, _base: esp_event_base_t, id: i32
     match id {
         esp_websocket_event_id_t_WEBSOCKET_EVENT_CONNECTED => send(WsEvent::Connected),
         esp_websocket_event_id_t_WEBSOCKET_EVENT_ERROR => {
-            let e = &data.error_handle;
-            let status = (e.error_type == esp_websocket_error_type_t_WEBSOCKET_ERROR_TYPE_HANDSHAKE
-                && e.esp_ws_handshake_status_code > 0)
-                .then_some(e.esp_ws_handshake_status_code);
-            send(WsEvent::Failed {
-                status,
-                detail: format!(
-                    "type {} tls {:#x} sock errno {} status {}",
-                    e.error_type, e.esp_tls_last_esp_err, e.esp_transport_sock_errno, e.esp_ws_handshake_status_code
-                ),
-            });
+            let status = data.error_handle.esp_ws_handshake_status_code;
+            let message = if data.data_len > 0 && !data.data_ptr.is_null() {
+                let bytes = std::slice::from_raw_parts(data.data_ptr as *const u8, data.data_len as usize);
+                String::from_utf8_lossy(bytes).into_owned()
+            } else {
+                String::new()
+            };
+            ctx.failure = Some(((status > 0).then_some(status), message));
         }
         esp_websocket_event_id_t_WEBSOCKET_EVENT_DISCONNECTED | esp_websocket_event_id_t_WEBSOCKET_EVENT_CLOSED => {
-            send(WsEvent::Gone)
+            match ctx.failure.take() {
+                Some((status, message)) => {
+                    send(WsEvent::Failed { status, detail: describe(&data.error_handle, message) })
+                }
+                None => send(WsEvent::Gone),
+            }
         }
         esp_websocket_event_id_t_WEBSOCKET_EVENT_DATA => {
             let bytes: &[u8] = if data.data_len > 0 && !data.data_ptr.is_null() {
@@ -196,5 +205,31 @@ unsafe extern "C" fn on_event(arg: *mut c_void, _base: esp_event_base_t, id: i32
             }
         }
         _ => {}
+    }
+}
+
+/// Why a socket failed, from the fields the client fills in for its error's type.
+fn describe(e: &esp_websocket_error_codes_t, message: String) -> String {
+    #[allow(non_upper_case_globals)]
+    match e.error_type {
+        esp_websocket_error_type_t_WEBSOCKET_ERROR_TYPE_TCP_TRANSPORT => {
+            let name = unsafe { CStr::from_ptr(esp_err_to_name(e.esp_tls_last_esp_err)) }.to_string_lossy();
+            let mut out =
+                if e.esp_tls_last_esp_err == ESP_OK { "the connection failed".to_string() } else { name.into_owned() };
+            if e.esp_tls_stack_err != 0 {
+                out += &format!(", TLS -{:#06x}", e.esp_tls_stack_err.unsigned_abs());
+            }
+            if e.esp_tls_cert_verify_flags != 0 {
+                out += &format!(", certificate flags {:#x}", e.esp_tls_cert_verify_flags);
+            }
+            if e.esp_transport_sock_errno != 0 {
+                out += &format!(", errno {}", e.esp_transport_sock_errno);
+            }
+            out
+        }
+        esp_websocket_error_type_t_WEBSOCKET_ERROR_TYPE_PONG_TIMEOUT => "no pong in time".into(),
+        esp_websocket_error_type_t_WEBSOCKET_ERROR_TYPE_SERVER_CLOSE => "WebKVM closed the connection".into(),
+        _ if !message.is_empty() => message,
+        _ => "the connection failed".into(),
     }
 }
