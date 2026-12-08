@@ -14,12 +14,14 @@ namespace Olve.WebKVM.ApiTests;
 /// service: its JSON is hand-written and its half of the setup key exchange is its own. It says hello, then answers
 /// as a device would, in the background: the key exchange (it shows its confirmation code), the credential (it stores
 /// it), a press (pressed, then its new state), a reset (ack), firmware (ack, progress per 16 KiB, verifying,
-/// rebooting). Every message the service sent is kept for the test to read, in order.
+/// rebooting). Every message the service sent is kept for the test to read, in order. Its state, log, serial and
+/// health lines go out when the test sends them.
 /// </summary>
 public sealed class FakeDevice : IAsyncDisposable
 {
     public const string Firmware = "0.1.0-test";
 
+    private const string BootId = "a1b2";
     private const int ProgressEvery = 16 * 1024;
 
     private readonly WebSocket _socket;
@@ -78,7 +80,7 @@ public sealed class FakeDevice : IAsyncDisposable
             ["protocol"] = 1,
             ["firmware"] = firmware,
             ["chip"] = "esp32c3",
-            ["bootId"] = "a1b2",
+            ["bootId"] = BootId,
             ["resetReason"] = "powerOn",
             ["uptimeSeconds"] = 4,
             ["ota"] = new JsonObject { ["slot"] = "ota_0", ["pendingVerify"] = false },
@@ -116,6 +118,41 @@ public sealed class FakeDevice : IAsyncDisposable
         Input = input;
         return SendAsync(new JsonObject { ["type"] = "state", ["power"] = "on", ["input"] = input });
     }
+
+    /// <summary>Sends lines of its own log (<c>log</c>), each a level, a tag and a text.</summary>
+    public Task SendLogAsync(params (string Level, string Tag, string Text)[] lines) =>
+        SendAsync(new JsonObject
+        {
+            ["type"] = "log",
+            ["lines"] = new JsonArray([.. lines.Select((line, i) => (JsonNode)new JsonObject
+            {
+                ["uptimeSeconds"] = 10 + i,
+                ["level"] = line.Level,
+                ["tag"] = line.Tag,
+                ["text"] = line.Text,
+            })]),
+        });
+
+    /// <summary>Sends lines of the switch's serial log (<c>serial</c>), numbered from <paramref name="firstSeq"/>.</summary>
+    public Task SendSerialAsync(int firstSeq, params string[] lines) =>
+        SendAsync(new JsonObject
+        {
+            ["type"] = "serial",
+            ["bootId"] = BootId,
+            ["replay"] = false,
+            ["lines"] = new JsonArray([.. lines.Select((text, i) => (JsonNode)new JsonObject { ["seq"] = firstSeq + i, ["text"] = text })]),
+        });
+
+    /// <summary>Sends its <c>health</c>, as it does every minute.</summary>
+    public Task SendHealthAsync() =>
+        SendAsync(new JsonObject
+        {
+            ["type"] = "health",
+            ["rssi"] = -58,
+            ["freeHeapBytes"] = 151552,
+            ["chipTemperatureCelsius"] = 41.5,
+            ["uptimeSeconds"] = 3600,
+        });
 
     public async ValueTask DisposeAsync()
     {

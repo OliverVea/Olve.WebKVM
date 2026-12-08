@@ -246,7 +246,9 @@ against a deployment. Every other API test must stay press-free.
 **Device tests use fake devices.** `FakeDevice` connects to `/device/link` and answers as a device would, with
 its own hand-written JSON and its own half of the key exchange. `DeviceLinkTests` set devices up and remove
 their switches again; they run in process, or when `API_FAKE_DEVICES=1` (which `tools/api-image.sh` sets).
-The firmware transfer runs in process only, where `ApiFactory` ships a test image. The unit tests read the
+The firmware transfer runs in process only, where `ApiFactory` ships a test image. A fake device also sends `log`,
+`serial` and `health` lines; nothing reads them through the API yet, so the test checks that the link carries on
+after them (in the AOT binary, a message type without its serializer would end it). The unit tests read the
 device contract's golden examples (`src/spec/device/examples/`) against its JSON Schema and its C# records,
 and check the setup key exchange against `setup-vector.json`.
 

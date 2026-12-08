@@ -97,6 +97,34 @@ public class DeviceLinkTests(ApiTarget target)
         await Assert.That((await GetSwitchAsync(client, switchId)).ActiveInput).IsEqualTo(3);
     }
 
+    // Nothing reads the device's log through the API yet; what this checks is that the service takes each kind (in the
+    // AOT binary too) and the link carries on: the state after them still arrives, and a press still goes through.
+    [Test]
+    public async Task ADevicesLogSerialAndHealthLines_AreTaken_AndTheLinkCarriesOn()
+    {
+        SkipUnlessFakeDevices();
+        using var timeout = new CancellationTokenSource(Deadline);
+        using var client = target.CreateAuthenticatedClient();
+        var (device, switchId) = await SetUpAsync(client, timeout.Token);
+        await using var _ = device;
+        await using var cleanup = new DeviceSwitch(client, switchId);
+        var (response, events) = await SseReader.OpenAsync(client, timeout.Token);
+        using var __ = response;
+        using var ___ = events;
+
+        await device.SendLogAsync(("info", "link", "connected to the link host"), ("warn", "jp1", "SW low for 2.6 s: off"));
+        await device.SendSerialAsync(41, "Routing Change Port1", @"EDID read \xFF\xFF\xFF\xFF\xFF\xFF");
+        await device.SendHealthAsync();
+        await device.ReportStateAsync(4);
+        await events.NextAsync<SwitchBody>("switch.state", s => s.Id == switchId && s.State == "on" && s.ActiveInput == 4, timeout.Token);
+        using var posted = await client.PostJsonAsync($"/api/switches/{switchId}/requests", new { input = 1 });
+        var requestId = (await posted.ReadAsync<SwitchRequestReceiptBody>()).RequestId;
+        var done = await events.NextAsync<SwitchRequestBody>("switch-request", r => r.RequestId == requestId && r.Status is "done" or "failed", timeout.Token);
+
+        await Assert.That(done.Status).IsEqualTo("done");
+        await Assert.That(device.Closed.IsCompleted).IsFalse();
+    }
+
     [Test]
     public async Task RemovingADeviceSwitch_RevokesItsDevice_WhichIsToldToReset_NowAndOnItsNextConnect()
     {
