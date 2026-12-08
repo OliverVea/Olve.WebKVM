@@ -10,6 +10,10 @@ New-Item -ItemType Directory -Force -Path $dest | Out-Null
 $exe = Join-Path $dest 'wkvm.exe'
 Write-Host "Downloading __WKVM_BASE_URL__/download/wkvm-win-x64.exe ..."
 Invoke-WebRequest -UseBasicParsing -Uri '__WKVM_BASE_URL__/download/wkvm-win-x64.exe' -OutFile "$exe.tmp"
+# A running wkvm.exe (a `wkvm watch`, say) can't be overwritten but can be renamed: it goes aside first, and the
+# copies nothing runs any more are removed.
+Get-ChildItem -Path $dest -Filter 'wkvm.exe.*.old' | Remove-Item -Force -ErrorAction SilentlyContinue
+if (Test-Path $exe) { Move-Item -Force $exe "$exe.$([DateTime]::UtcNow.Ticks).old" }
 Move-Item -Force "$exe.tmp" $exe
 $path = [Environment]::GetEnvironmentVariable('Path', 'User')
 if (($path -split ';') -notcontains $dest) {
