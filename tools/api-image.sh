@@ -34,7 +34,10 @@ if [[ "$mode" == "--native" ]]; then
   trap 'kill "${started[@]}" 2>/dev/null || true; wait 2>/dev/null || true; rm -rf "$app" "$logs"' EXIT
   deps() { [[ -d node_modules ]] || bun install --frozen-lockfile; }
   (cd src/spec && deps && bun run build >/dev/null)
+  # A step pod's workspace holds 1 GiB: the frontend's packages go once dist/ is built, unless they were here before.
+  frontend_deps=$([[ -d src/frontend/node_modules ]] && echo kept || true)
   (cd src/frontend && deps && bun run build)
+  [[ -n "$frontend_deps" ]] || rm -rf src/frontend/node_modules
   dotnet publish src/backend/Olve.WebKVM -c Release -r linux-x64 -o "$app" -p:SkipSpecGen=true -v q -nologo
   # Into the wwwroot the publish made for the OpenAPI document, as the Dockerfile's COPY does.
   mkdir -p "$app/wwwroot"
