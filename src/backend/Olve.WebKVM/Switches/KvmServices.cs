@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Olve.Utilities.AsyncOnStartup;
+using Olve.Utilities.Ids;
 using Olve.Utilities.Stores;
 using Olve.WebKVM.Drivers;
 using Olve.WebKVM.Requests;
@@ -12,7 +13,10 @@ public static class KvmServices
 {
     private const string SnapshotKey = "switches.json";
 
-    /// <summary>The switches from <c>Kvm:Switches</c>, the driver <c>Kvm:Driver</c> names, the switch store and the request queue.</summary>
+    /// <summary>
+    /// The switches from <c>Kvm:Switches</c>, the driver <c>Kvm:Driver</c> names, the switch store, the monitor
+    /// that keeps their observed state and the request queue.
+    /// </summary>
     public static void AddKvmServices(this IServiceCollection services, IConfiguration configuration, StorageMode storage)
     {
         var settings = KvmConfiguration.Read(configuration);
@@ -20,6 +24,10 @@ public static class KvmServices
         services.AddSingleton(new EntityStore<KvmSwitch>([]));
         services.AddSingleton<IAsyncOnStartup, KvmSwitchSeeder>();
         services.AddSingleton<SwitchService>();
+
+        // Observed state is memory only: every switch is unknown after a restart until its XIAO reports.
+        services.AddSingleton(new EntityStore<SwitchObservation, Id<KvmSwitch>>([]));
+        services.AddSingleton<IAsyncOnStartup, SwitchMonitor>();
         services.TryAddSingleton(TimeProvider.System);
 
         // Switch requests are memory only: a press never survives a restart.

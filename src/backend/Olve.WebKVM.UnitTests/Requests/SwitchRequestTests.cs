@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Olve.Utilities.Ids;
 using Olve.Utilities.Stores;
@@ -13,6 +12,7 @@ public sealed class SwitchRequestTests : IDisposable
     private static readonly KvmSwitch Kvm = new(Id.New<KvmSwitch>(), "kvm-1", "HDMI KVM 1", 4);
 
     private readonly EntityStore<KvmSwitch> _switches = new([Kvm]);
+    private readonly EntityStore<SwitchObservation, Id<KvmSwitch>> _observations = new([new SwitchObservation(Kvm.Id, new KvmState(KvmPower.On, 1))]);
     private readonly FakeKvmDriver _driver = new();
     private readonly FakeTimeProvider _time = new();
     private readonly SwitchRequestQueue _queue;
@@ -23,7 +23,7 @@ public sealed class SwitchRequestTests : IDisposable
 
     private async Task<Contract.SwitchesRequestResponse> Request(int input, Id<KvmSwitch>? switchId = null)
     {
-        var handler = new RequestSwitchInputHandler(_switches, new SwitchService(_switches, _driver, NullLogger<SwitchService>.Instance), _queue);
+        var handler = new RequestSwitchInputHandler(_switches, new SwitchService(_switches, _observations), _queue);
         return await handler.HandleAsync(
             new Contract.SwitchesRequestRequest(switchId ?? Kvm.Id, new Contract.SwitchInput { Input = input }),
             CancellationToken.None);
@@ -98,13 +98,12 @@ public sealed class SwitchRequestTests : IDisposable
     }
 
     [Test]
-    [Arguments(KvmPower.Off, false, "kvm-off", "Switch 'kvm-1' is off.", null)]
-    [Arguments(KvmPower.Starting, false, "kvm-starting", "Switch 'kvm-1' is starting.", 3)]
-    [Arguments(KvmPower.On, true, "xiao-unreachable", "The XIAO of switch 'kvm-1' is not answering.", null)]
-    public async Task Request_SwitchCannotTakeIt_Answers503(KvmPower power, bool unreachable, string tag, string message, int? retryAfter)
+    [Arguments(KvmPower.Off, "kvm-off", "Switch 'kvm-1' is off.", null)]
+    [Arguments(KvmPower.Starting, "kvm-starting", "Switch 'kvm-1' is starting.", 3)]
+    [Arguments(null, "xiao-unreachable", "The XIAO of switch 'kvm-1' is not answering.", null)]
+    public async Task Request_SwitchCannotTakeIt_Answers503(KvmPower? observed, string tag, string message, int? retryAfter)
     {
-        _driver.Power = power;
-        _driver.Unreachable = unreachable;
+        _observations.Set(new SwitchObservation(Kvm.Id, observed is { } power ? new KvmState(power, null) : null));
 
         var result = await Request(2);
 

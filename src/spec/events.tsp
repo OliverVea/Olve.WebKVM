@@ -1,0 +1,71 @@
+import "@typespec/http";
+import "@typespec/events";
+import "@typespec/sse";
+import "./switches.tsp";
+import "./switch-requests.tsp";
+
+using Http;
+using SSE;
+
+namespace Service;
+
+/** First event of every connection; its id is where a reconnect resumes from. */
+model StreamHello {
+  type: "hello";
+
+  /** This run of the service. Event ids are `<epoch>-<seq>`; a new epoch means the service restarted. */
+  epoch: string;
+}
+
+/** Sent about every 15 s, so proxies keep the connection open. */
+model Heartbeat {
+  type: "heartbeat";
+}
+
+/** A switch changed, whatever changed it (a request, the front panel, the remote): the full switch. */
+model SwitchStateEvent {
+  type: "switch.state";
+  ...KvmSwitch;
+}
+
+/** A switch request changed status: the full request, as `GET /api/switch-requests/{requestId}` answers it. */
+model SwitchRequestEvent {
+  type: "switch-request";
+  ...SwitchRequest;
+}
+
+/**
+ * Events may have been missed (a `Last-Event-ID` from another epoch, or older than the service can vouch
+ * for): re-read `GET /api/switches` and any request being waited on.
+ */
+model StreamResync {
+  type: "resync";
+
+  /** Why: `missed-events`. */
+  reason: string;
+}
+
+/**
+ * The live state of the switches. Updates may be late, never stale: events go out in the order the changes
+ * happened, so the stream never sends a state older than one it already sent.
+ */
+@TypeSpec.Events.events
+union KvmEvent {
+  @TypeSpec.Events.contentType("application/json") hello: StreamHello,
+  @TypeSpec.Events.contentType("application/json") heartbeat: Heartbeat,
+  @TypeSpec.Events.contentType("application/json") `switch.state`: SwitchStateEvent,
+  @TypeSpec.Events.contentType("application/json") `switch-request`: SwitchRequestEvent,
+  @TypeSpec.Events.contentType("application/json") resync: StreamResync,
+}
+
+@route("/api/events")
+interface Events {
+  /**
+   * The live state as server-sent events: `hello` first, then a `switch.state` or `switch-request` per
+   * change, and a `heartbeat` while idle. Ids are `<epoch>-<seq>` and nothing is replayed: a reconnect whose
+   * `Last-Event-ID` is from another epoch or older than the latest event gets `resync` after `hello`. A
+   * client 256 events behind is disconnected and re-reads on reconnect. The stream ends when the service
+   * stops.
+   */
+  @get stream(@header("Last-Event-ID") lastEventId?: string): SSEStream<KvmEvent>;
+}

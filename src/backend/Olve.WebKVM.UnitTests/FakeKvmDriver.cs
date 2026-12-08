@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using System.Threading.Channels;
 using Olve.Results;
 using Olve.WebKVM.Drivers;
 using Olve.WebKVM.Switches;
@@ -5,8 +7,9 @@ using Olve.WebKVM.Switches;
 namespace Olve.WebKVM.UnitTests;
 
 /// <summary>
-/// A driver a test steers: its power, whether the XIAO answers, whether a press takes effect, and a gate
-/// a press waits on. <see cref="PressStarted"/> completes when a press reaches the driver.
+/// A driver a test steers: its power, whether the XIAO answers, whether a press takes effect, a gate a press
+/// waits on, and what its event stream yields after the current state. <see cref="PressStarted"/> completes
+/// when a press reaches the driver.
 /// </summary>
 public sealed class FakeKvmDriver : IKvmDriver
 {
@@ -25,7 +28,12 @@ public sealed class FakeKvmDriver : IKvmDriver
     /// <summary>When set, a press waits for it to complete.</summary>
     public TaskCompletionSource? Gate { get; set; }
 
+    /// <summary>What the next event stream yields after the current state; completing it ends that stream.</summary>
+    public Channel<DriverEvent> Events { get; set; } = Channel.CreateUnbounded<DriverEvent>();
+
     public TaskCompletionSource PressStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public KvmState State => new(Power, Power == KvmPower.On ? ActiveInput : null);
 
     public IReadOnlyList<int> Presses
     {
@@ -41,7 +49,7 @@ public sealed class FakeKvmDriver : IKvmDriver
     public Task<Result<KvmState>> ReadStateAsync(KvmSwitch kvmSwitch, CancellationToken cancellationToken) =>
         Task.FromResult(Unreachable
             ? Result.Failure<KvmState>([new ResultProblem("no answer")])
-            : Result.Success(new KvmState(Power, Power == KvmPower.On ? ActiveInput : null)));
+            : Result.Success(State));
 
     public async Task<Result> SetInputAsync(KvmSwitch kvmSwitch, int input, CancellationToken cancellationToken)
     {
@@ -69,6 +77,19 @@ public sealed class FakeKvmDriver : IKvmDriver
         return Result.Success();
     }
 
-    public IAsyncEnumerable<KvmEvent> StreamEventsAsync(KvmSwitch kvmSwitch, CancellationToken cancellationToken) =>
-        AsyncEnumerable.Empty<KvmEvent>();
+    public async IAsyncEnumerable<DriverEvent> StreamEventsAsync(
+        KvmSwitch kvmSwitch,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        if (Unreachable)
+        {
+            yield break;
+        }
+
+        yield return new KvmStateChanged(State);
+        await foreach (var driverEvent in Events.Reader.ReadAllAsync(cancellationToken))
+        {
+            yield return driverEvent;
+        }
+    }
 }

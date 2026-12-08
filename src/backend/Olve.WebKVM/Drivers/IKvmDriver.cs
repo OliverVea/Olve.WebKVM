@@ -16,6 +16,9 @@ public interface IKvmDriver
     /// <summary>Switches to <paramref name="input"/> (from 1) by pressing its front button.</summary>
     Task<Result> SetInputAsync(KvmSwitch kvmSwitch, int input, CancellationToken cancellationToken);
 
-    /// <summary>The switch's state changes and serial log lines as they happen, until cancelled.</summary>
-    IAsyncEnumerable<KvmEvent> StreamEventsAsync(KvmSwitch kvmSwitch, CancellationToken cancellationToken);
+    /// <summary>
+    /// The switch's current state first (<see cref="KvmStateChanged"/>), then its state changes and serial log lines
+    /// as they happen. Ends when the link to the XIAO drops; <see cref="Switches.SwitchMonitor"/> reconnects.
+    /// </summary>
+    IAsyncEnumerable<DriverEvent> StreamEventsAsync(KvmSwitch kvmSwitch, CancellationToken cancellationToken);
 }

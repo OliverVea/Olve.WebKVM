@@ -33,14 +33,18 @@ internal static class SwitchRequestMapping
 
 /// <summary>
 /// Accepts a request to change input: 202 with its location whatever the switch is doing, once the
-/// switch exists, has the input and can take requests (on). Nothing is created otherwise.
+/// switch exists, has the input and is observed on (<see cref="SwitchService"/>, never a live read). Nothing is
+/// created otherwise.
 /// </summary>
 [OperationHandler]
 public sealed class RequestSwitchInputHandler(EntityStore<KvmSwitch> switches, SwitchService readings, SwitchRequestQueue queue) : Contract.ISwitchesRequestHandler
 {
     private const int StartingRetryAfterSeconds = 3;
 
-    public async Task<Contract.SwitchesRequestResponse> HandleAsync(Contract.SwitchesRequestRequest request, CancellationToken cancellationToken)
+    public Task<Contract.SwitchesRequestResponse> HandleAsync(Contract.SwitchesRequestRequest request, CancellationToken cancellationToken) =>
+        Task.FromResult(Handle(request));
+
+    private Contract.SwitchesRequestResponse Handle(Contract.SwitchesRequestRequest request)
     {
         if (!switches.TryGet(request.Id, out var kvmSwitch) || kvmSwitch is null)
         {
@@ -52,7 +56,7 @@ public sealed class RequestSwitchInputHandler(EntityStore<KvmSwitch> switches, S
             return new Contract.SwitchesRequestResponse.BadRequest(invalid.ToContract());
         }
 
-        if (Unavailable(await readings.ReadAsync(kvmSwitch, cancellationToken)) is { } unavailable)
+        if (Unavailable(readings.Read(kvmSwitch)) is { } unavailable)
         {
             return unavailable;
         }
@@ -63,7 +67,7 @@ public sealed class RequestSwitchInputHandler(EntityStore<KvmSwitch> switches, S
             $"/api/switch-requests/{accepted.Id.Value.Value}");
     }
 
-    // TODO: Retry-After for xiao-unreachable once the ESPHome driver knows its next reconnect.
+    // TODO: Retry-After for xiao-unreachable: SwitchMonitor knows the next reconnect (ReconnectDelay after the stream ended).
     private static Contract.SwitchesRequestResponse.ServiceUnavailable? Unavailable(SwitchReading reading) =>
         reading.State?.Power switch
         {

@@ -7,8 +7,8 @@ using Olve.WebKVM.Drivers;
 
 namespace Olve.WebKVM.Switches;
 
-// One handler class per contract operation. The store holds the configured switches; their state is
-// read from the switch through SwitchService on every request and never stored.
+// One handler class per contract operation. The store holds the configured switches; their state is the one
+// SwitchMonitor last observed, never read from a XIAO on a request and never persisted.
 internal static class SwitchMapping
 {
     public static Contract.KvmSwitch ToContract(this SwitchReading reading) => new()
@@ -37,20 +37,15 @@ internal static class SwitchMapping
 [OperationHandler]
 public sealed class ListSwitchesHandler(SwitchService switches) : Contract.ISwitchesListHandler
 {
-    public async Task<Contract.SwitchesListResponse> HandleAsync(Contract.SwitchesListRequest request, CancellationToken cancellationToken) =>
-        new Contract.SwitchesListResponse.Ok([.. (await switches.ListAsync(cancellationToken)).Select(r => r.ToContract())]);
+    public Task<Contract.SwitchesListResponse> HandleAsync(Contract.SwitchesListRequest request, CancellationToken cancellationToken) =>
+        Task.FromResult<Contract.SwitchesListResponse>(new Contract.SwitchesListResponse.Ok([.. switches.List().Select(r => r.ToContract())]));
 }
 
 [OperationHandler]
 public sealed class GetSwitchHandler(EntityStore<KvmSwitch> store, SwitchService switches) : Contract.ISwitchesGetHandler
 {
-    public async Task<Contract.SwitchesGetResponse> HandleAsync(Contract.SwitchesGetRequest request, CancellationToken cancellationToken)
-    {
-        if (!store.TryGet(request.Id, out var kvmSwitch) || kvmSwitch is null)
-        {
-            return new Contract.SwitchesGetResponse.NotFound(SwitchMapping.NotFound(request.Id));
-        }
-
-        return (await switches.ReadAsync(kvmSwitch, cancellationToken)).ToContract();
-    }
+    public Task<Contract.SwitchesGetResponse> HandleAsync(Contract.SwitchesGetRequest request, CancellationToken cancellationToken) =>
+        Task.FromResult<Contract.SwitchesGetResponse>(store.TryGet(request.Id, out var kvmSwitch) && kvmSwitch is not null
+            ? switches.Read(kvmSwitch).ToContract()
+            : new Contract.SwitchesGetResponse.NotFound(SwitchMapping.NotFound(request.Id)));
 }

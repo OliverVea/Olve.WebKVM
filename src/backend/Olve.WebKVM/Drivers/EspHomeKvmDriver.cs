@@ -21,8 +21,8 @@ public sealed class EspHomeKvmDriver(KvmSettings settings) : IKvmDriver
     public Task<Result> SetInputAsync(KvmSwitch kvmSwitch, int input, CancellationToken cancellationToken) =>
         Task.FromResult<Result>(NotContacted(kvmSwitch, "switch"));
 
-    public IAsyncEnumerable<KvmEvent> StreamEventsAsync(KvmSwitch kvmSwitch, CancellationToken cancellationToken) =>
-        AsyncEnumerable.Empty<KvmEvent>();
+    public IAsyncEnumerable<DriverEvent> StreamEventsAsync(KvmSwitch kvmSwitch, CancellationToken cancellationToken) =>
+        AsyncEnumerable.Empty<DriverEvent>();
 
     private ResultProblem NotContacted(KvmSwitch kvmSwitch, string action) =>
         settings.Find(kvmSwitch.Key)?.Address is { } address

@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using Olve.Results;
@@ -12,42 +11,78 @@ namespace Olve.WebKVM.Drivers;
 /// </summary>
 public sealed class InMemoryKvmDriver : IKvmDriver
 {
-    private readonly ConcurrentDictionary<string, int> _inputs = new(StringComparer.OrdinalIgnoreCase);
-    private readonly ConcurrentDictionary<Channel<KvmEvent>, string> _subscribers = new();
+    // One lock for the inputs and the streams: a stream's first state and the changes after it never cross,
+    // so a stream sees every change after its first state, in order.
+    private readonly Lock _lock = new();
+    private readonly Dictionary<string, int> _inputs = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<Subscriber> _subscribers = [];
 
-    public Task<Result<KvmState>> ReadStateAsync(KvmSwitch kvmSwitch, CancellationToken cancellationToken) =>
-        Task.FromResult<Result<KvmState>>(new KvmState(KvmPower.On, _inputs.GetValueOrDefault(kvmSwitch.Key, 1)));
+    public Task<Result<KvmState>> ReadStateAsync(KvmSwitch kvmSwitch, CancellationToken cancellationToken)
+    {
+        lock (_lock)
+        {
+            return Task.FromResult<Result<KvmState>>(StateOf(kvmSwitch.Key));
+        }
+    }
 
     public Task<Result> SetInputAsync(KvmSwitch kvmSwitch, int input, CancellationToken cancellationToken)
     {
-        _inputs[kvmSwitch.Key] = input;
-        foreach (var (channel, key) in _subscribers)
+        lock (_lock)
         {
-            if (string.Equals(key, kvmSwitch.Key, StringComparison.OrdinalIgnoreCase))
+            _inputs[kvmSwitch.Key] = input;
+            var changed = new KvmStateChanged(StateOf(kvmSwitch.Key));
+            foreach (var subscriber in _subscribers)
             {
-                channel.Writer.TryWrite(new KvmStateChanged(input));
+                if (string.Equals(subscriber.Key, kvmSwitch.Key, StringComparison.OrdinalIgnoreCase))
+                {
+                    subscriber.Events.Writer.TryWrite(changed);
+                }
             }
         }
 
         return Task.FromResult(Result.Success());
     }
 
-    public async IAsyncEnumerable<KvmEvent> StreamEventsAsync(
+    public async IAsyncEnumerable<DriverEvent> StreamEventsAsync(
         KvmSwitch kvmSwitch,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        var channel = Channel.CreateUnbounded<KvmEvent>();
-        _subscribers[channel] = kvmSwitch.Key;
+        var subscriber = Subscribe(kvmSwitch.Key);
         try
         {
-            await foreach (var kvmEvent in channel.Reader.ReadAllAsync(cancellationToken))
+            await foreach (var driverEvent in subscriber.Events.Reader.ReadAllAsync(cancellationToken))
             {
-                yield return kvmEvent;
+                yield return driverEvent;
             }
         }
         finally
         {
-            _subscribers.TryRemove(channel, out _);
+            Unsubscribe(subscriber);
         }
     }
+
+    private Subscriber Subscribe(string key)
+    {
+        var subscriber = new Subscriber(key, Channel.CreateUnbounded<DriverEvent>(new UnboundedChannelOptions { SingleReader = true }));
+        lock (_lock)
+        {
+            subscriber.Events.Writer.TryWrite(new KvmStateChanged(StateOf(key)));
+            _subscribers.Add(subscriber);
+        }
+
+        return subscriber;
+    }
+
+    private void Unsubscribe(Subscriber subscriber)
+    {
+        lock (_lock)
+        {
+            _subscribers.Remove(subscriber);
+        }
+    }
+
+    // Under _lock.
+    private KvmState StateOf(string key) => new(KvmPower.On, _inputs.GetValueOrDefault(key, 1));
+
+    private sealed record Subscriber(string Key, Channel<DriverEvent> Events);
 }

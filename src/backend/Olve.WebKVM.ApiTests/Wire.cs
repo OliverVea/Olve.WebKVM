@@ -17,9 +17,13 @@ public sealed record ProblemBody(string Message);
 
 public sealed record SwitchBody(Guid Id, string Key, string Name, int InputCount, string State, int? ActiveInput);
 
+public sealed record SwitchRequestReceiptBody(Guid RequestId);
+
+public sealed record SwitchRequestBody(Guid RequestId, Guid SwitchId, int Input, string Status);
+
 public static class Wire
 {
-    private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
+    public static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
 
     public static async Task<T> ReadAsync<T>(this HttpResponseMessage response)
     {

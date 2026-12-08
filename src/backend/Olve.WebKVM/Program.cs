@@ -1,6 +1,7 @@
 using Olve.WebKVM.Configuration;
 using Olve.WebKVM.Messages;
 using Olve.WebKVM.Stores;
+using Olve.WebKVM.Streaming;
 using Olve.WebKVM.Switches;
 using Olve.Utilities.AsyncOnStartup;
 using Olve.Utilities.Stores;
@@ -15,6 +16,7 @@ builder.Services.AddApi();
 var storage = builder.Services.AddSnapshotStorage(builder.Configuration);
 builder.Services.AddMessageServices(storage);
 builder.Services.AddKvmServices(builder.Configuration, storage);
+builder.Services.AddStreamingServices();
 
 var app = builder.Build();
 

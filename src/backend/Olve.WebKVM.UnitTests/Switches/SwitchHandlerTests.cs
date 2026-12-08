@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging.Abstractions;
 using Olve.Utilities.Ids;
 using Olve.Utilities.Stores;
 using Olve.WebKVM.Drivers;
@@ -10,15 +9,17 @@ public class SwitchHandlerTests
 {
     private static readonly KvmSwitch Kvm = new(Id.New<KvmSwitch>(), "kvm-1", "HDMI KVM 1", 2);
 
-    private static (EntityStore<KvmSwitch> Store, SwitchService Service) Setup(IKvmDriver driver)
+    private static (EntityStore<KvmSwitch> Store, SwitchService Service) Setup(KvmState? observed)
     {
         var store = new EntityStore<KvmSwitch>([Kvm]);
-        return (store, new SwitchService(store, driver, NullLogger<SwitchService>.Instance));
+        var observations = new EntityStore<SwitchObservation, Id<KvmSwitch>>([]);
+        observations.Set(new SwitchObservation(Kvm.Id, observed));
+        return (store, new SwitchService(store, observations));
     }
 
-    private static async Task<Contract.KvmSwitch> Get(IKvmDriver driver)
+    private static async Task<Contract.KvmSwitch> Get(KvmState? observed)
     {
-        var (store, service) = Setup(driver);
+        var (store, service) = Setup(observed);
         var result = await new GetSwitchHandler(store, service).HandleAsync(new Contract.SwitchesGetRequest(Kvm.Id), CancellationToken.None);
         return ((Contract.SwitchesGetResponse.Ok)result).Body;
     }
@@ -26,7 +27,7 @@ public class SwitchHandlerTests
     [Test]
     public async Task Get_On_HasItsActiveInput()
     {
-        var body = await Get(new FakeKvmDriver { ActiveInput = 2 });
+        var body = await Get(new KvmState(KvmPower.On, 2));
 
         await Assert.That(body.State).IsEqualTo(Contract.SwitchState.On);
         await Assert.That(body.ActiveInput).IsEqualTo(2);
@@ -37,19 +38,21 @@ public class SwitchHandlerTests
     [Arguments(KvmPower.Starting, Contract.SwitchState.Starting)]
     public async Task Get_NotOn_HasNoActiveInput(KvmPower power, Contract.SwitchState state)
     {
-        var body = await Get(new FakeKvmDriver { Power = power });
+        var body = await Get(new KvmState(power, null));
 
         await Assert.That(body.State).IsEqualTo(state);
         await Assert.That(body.ActiveInput).IsNull();
     }
 
     [Test]
-    public async Task Get_EspHomeStub_IsUnknown()
+    public async Task Get_NothingObserved_IsUnknown()
     {
-        var driver = new EspHomeKvmDriver(new KvmSettings(KvmDriverKind.EspHome, [new KvmSwitchConfig("kvm-1", "HDMI KVM 1", 2, new Uri("http://kvm-1.invalid"))]));
+        var store = new EntityStore<KvmSwitch>([Kvm]);
+        var service = new SwitchService(store, new EntityStore<SwitchObservation, Id<KvmSwitch>>([]));
 
-        var body = await Get(driver);
+        var result = await new GetSwitchHandler(store, service).HandleAsync(new Contract.SwitchesGetRequest(Kvm.Id), CancellationToken.None);
 
+        var body = ((Contract.SwitchesGetResponse.Ok)result).Body;
         await Assert.That(body.Key).IsEqualTo("kvm-1");
         await Assert.That(body.State).IsEqualTo(Contract.SwitchState.Unknown);
         await Assert.That(body.ActiveInput).IsNull();
@@ -58,7 +61,7 @@ public class SwitchHandlerTests
     [Test]
     public async Task Get_UnknownSwitch_AnswersNotFound()
     {
-        var (store, service) = Setup(new InMemoryKvmDriver());
+        var (store, service) = Setup(null);
 
         var result = await new GetSwitchHandler(store, service).HandleAsync(new Contract.SwitchesGetRequest(Id.New<KvmSwitch>()), CancellationToken.None);
 
@@ -66,17 +69,20 @@ public class SwitchHandlerTests
     }
 
     [Test]
-    public async Task InMemoryDriver_SetInput_StreamsTheStateChange()
+    public async Task InMemoryDriver_Stream_StartsWithTheCurrentState_ThenEachChange()
     {
         var driver = new InMemoryKvmDriver();
-        using var cancel = new CancellationTokenSource();
+        _ = await driver.SetInputAsync(Kvm, 2, CancellationToken.None);
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         await using var events = driver.StreamEventsAsync(Kvm, cancel.Token).GetAsyncEnumerator(cancel.Token);
-        var next = events.MoveNextAsync();
 
-        var set = await driver.SetInputAsync(Kvm, 2, CancellationToken.None);
+        await Assert.That(await events.MoveNextAsync()).IsTrue();
+        await Assert.That(events.Current).IsEqualTo(new KvmStateChanged(new KvmState(KvmPower.On, 2)));
+
+        var set = await driver.SetInputAsync(Kvm, 3, CancellationToken.None);
 
         await Assert.That(set.Succeeded).IsTrue();
-        await Assert.That(await next).IsTrue();
-        await Assert.That(events.Current).IsEqualTo(new KvmStateChanged(2));
+        await Assert.That(await events.MoveNextAsync()).IsTrue();
+        await Assert.That(events.Current).IsEqualTo(new KvmStateChanged(new KvmState(KvmPower.On, 3)));
     }
 }

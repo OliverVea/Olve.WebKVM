@@ -10,9 +10,10 @@ src/
 │   ├── Olve.WebKVM/              The server (minimal API on the generated surface, Native AOT)
 │   │   ├── Configuration/              Host, logging, auth, telemetry, API wiring, the error writer
 │   │   ├── Messages/                   The worked example: message CRUD
-│   │   ├── Switches/                   The configured switches (Kvm:Switches), their store and endpoints
+│   │   ├── Switches/                   The configured switches (Kvm:Switches), their observed state (SwitchMonitor) and endpoints
 │   │   ├── Requests/                   Switch requests: accepted (202), pressed one at a time per switch, in memory
 │   │   ├── Drivers/                    IKvmDriver, the XIAO link: in-memory, and the ESPHome stub
+│   │   ├── Streaming/                  GET /api/events: the broadcaster and the store-change registration that feeds it
 │   │   ├── Stores/                     EntityStore snapshot persistence
 │   │   └── Health/                     /health
 │   ├── Olve.WebKVM.UnitTests/    Unit tests (TUnit + Rocks)
@@ -84,6 +85,14 @@ moving to S3 or a database is a swap at registration. A switch keeps its id acro
 `Kvm:Switches` key. A switch's observed state and the switch requests are never persisted: after a
 restart a switch is `unknown` until its XIAO reports, and no press survives.
 
+**Observed state and live events.** `SwitchMonitor` follows each switch's driver event stream (its current
+state first, then each change) into an in-memory observation store, and marks the switch `unknown` when
+the stream ends, reconnecting after 5 s. `GET /api/switches` and the 503 check read that store; nothing
+reads a XIAO on a request. Handlers never publish events: `ChangeEventRegistration` maps the observation and
+request stores' changes to `switch.state` and `switch-request`, and `ChangeBroadcaster` fans them out to
+`GET /api/events` (ids `<epoch>-<seq>`, no replay, `resync` for a `Last-Event-ID` it can't vouch for, a
+client 256 events behind disconnected). Startup order: the seeder, the registration, then the monitor.
+
 ## The contract
 
 An API change is a `.tsp` change plus one `[OperationHandler]` class per operation, implementing the
@@ -105,6 +114,11 @@ Nothing generated is committed. There is no C# client: the API tests talk raw HT
 | POST | `/api/messages` | Yes | Create a message (`{ "text": "…" }`) |
 | PUT | `/api/messages/{id}` | Yes | Update a message |
 | DELETE | `/api/messages/{id}` | Yes | Delete a message |
+| GET | `/api/switches` | Yes | Every switch with its observed state, by key |
+| GET | `/api/switches/{id}` | Yes | One switch |
+| POST | `/api/switches/{id}/requests` | Yes | Ask for an input (`{ "input": n }`): 202 with `Location`, or 400/404/503 |
+| GET | `/api/switch-requests/{requestId}` | Yes | A request's status, for a few minutes after its last change |
+| GET | `/api/events` | Yes | Server-sent events: `hello`, `switch.state`, `switch-request`, `resync`, `heartbeat` |
 | GET | `/openapi/v1.json` | No | The OpenAPI document |
 
 ## The SPA's files
@@ -150,6 +164,12 @@ tests in `src/frontend/src/pwa/`.
 unit tests only). The API tests (`ApiTarget`) run against any server when `API_BASE_URL` is set:
 authenticated tests send `API_TOKEN`, or mint one from `API_SIGNING_KEY`, `API_ISSUER` and
 `API_AUDIENCE`; with neither, they skip.
+
+**The `apitest` switch is reserved for tests.** It is the only switch a test may press, and only on the
+InMemory driver: `ApiFactory` and `tools/api-image.sh` configure it, and the press test runs in process or
+when `API_MAY_PRESS=1` (which `api-image.sh` sets); against any other target it skips. Never configure
+`apitest` in appsettings or on a deployment, and never set `API_MAY_PRESS` against one. Every other API
+test must stay press-free.
 
 ```bash
 API_BASE_URL=https://… dotnet test --project src/backend/Olve.WebKVM.ApiTests
