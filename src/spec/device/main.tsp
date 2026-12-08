@@ -113,8 +113,9 @@ model Hello {
 }
 
 /**
- * The switch's state from its status lines (JP1), sent after `hello` and on every change. A device whose switch
- * doesn't report its state sends none.
+ * The switch's state from its status lines (JP1), sent after `hello` and on every change. The device isn't told
+ * whether its switch has JP1 wired, so it always sends this; unwired lines float, and the service ignores `state`
+ * from a switch whose `readsState` is false.
  */
 model StateReport {
   type: "state";
@@ -150,7 +151,10 @@ model SerialLine {
   /** 1, 2, 3 … per boot: a gap means lines were lost. */
   seq: uint32;
 
-  /** Printable ASCII; other bytes as `\xNN`. At most 200 characters. */
+  /**
+   * Printable ASCII; any other byte as `\xNN` (upper-case hex), CR and NUL dropped. The device cuts a line once it
+   * reaches 200 characters, so an escape at the end can make it 203.
+   */
   @maxLength(800)
   text: string;
 }

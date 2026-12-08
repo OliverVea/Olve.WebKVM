@@ -10,7 +10,7 @@
     },
     {
       "seq": 42,
-      "text": "EDID read \\x00\\xff\\xff\\xff\\xff\\xff\\xff\\x00"
+      "text": "EDID read \\xFF\\xFF\\xFF\\xFF\\xFF\\xFF"
     }
   ]
 }

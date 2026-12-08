@@ -291,7 +291,7 @@ part of `openapi.json` (checked: the draft's OpenAPI document has no device type
 | Device → service | When | Answer |
 | --- | --- | --- |
 | `hello` | First on every socket: protocol, firmware version, chip, `bootId` (random per boot), reset reason, uptime, OTA slot and `pendingVerify`, `safeMode` | `welcome` |
-| `state` | After `hello` and on every change, when `JP1` is wired: `power` (`Shared.KvmPower`), `input` (`Shared.KvmInput \| null`) | — |
+| `state` | After `hello` and on every change: `power` (`Shared.KvmPower`), `input` (`Shared.KvmInput \| null`). The device isn't told `readsState`, so it always reads `JP1` and sends `state`; where `JP1` isn't wired its lines float, and the service ignores `state` for a switch whose `readsState` is false (see Liveness). | — |
 | `pressed` | The button line of a `press` was released | — |
 | `ack` | Answers a message that has no answer of its own | — |
 | `serial` | Lines of the switch's serial log, numbered per boot, batched every 250 ms or 20 lines; `replay` for the last 50 | — |
@@ -535,7 +535,7 @@ image and async throughout, but the link, TLS and OTA would need to be built by 
 | --- | --- | --- |
 | Presses | K1–K4 on GPIO3–6 (D1–D4), open-drain, active low, 150 ms | The same pins and timing. One press at a time; answered with `pressed`. |
 | `JP1` state | `GPIO1` → GPIO7 (D5), `GPIO2` → GPIO10 (D10), `SW` → GPIO20 (D7); inputs, no pulls. Settle 30 ms. Input = (g1 ? 2 : 0) + (g2 ? 1 : 0) + 1. `starting` until a strobe completes (`SW` low under 2.5 s, then high) or `SW` is high with no edge for 3 s. An input shows once `SW` is high and stable for 100 ms. `off` once `SW` is low for 2.5 s or more. Re-checked every 250 ms. | The same state machine, in `protocol` with an injected clock and tested on the host; it sends `state` on change. "Ours" (our own press within 5 s) moves to the service, which knows its presses. |
-| Serial log | UART RX only on GPIO8 (D8), 115200, pull-up, 4 KB buffer. Cut at LF; CR and NUL dropped; non-printables as `\xNN`; cut at 200 bytes; an unterminated tail after 1 s idle. A ring of 50 for replay. A queue of 100 paced at 150 ms. | The same cutting, numbered per boot, sent in batches (`serial`). The 150 ms pacing goes: it existed only for ESPHome's entities. `Routing Change PortN` (input 4 − N) and EDID dumps stay in the lines; the service can parse them later if a switch without `JP1` needs it. |
+| Serial log | UART RX only on GPIO8 (D8), 115200, pull-up, 4 KB buffer. Cut at LF; CR and NUL dropped; non-printables as `\xNN` (upper-case hex); cut at 200 bytes (an escape at the cut can make a line 203 characters); an unterminated tail after 1 s idle. A ring of 50 for replay. A queue of 100 paced at 150 ms. | The same cutting, numbered per boot, sent in batches (`serial`). The 150 ms pacing goes: it existed only for ESPHome's entities. `Routing Change PortN` (input 4 − N) and EDID dumps stay in the lines; the service can parse them later if a switch without `JP1` needs it. |
 | Boot report | `debug` reset reason, `version`, `uptime` | `hello`: reset reason, firmware, `bootId`, uptime, OTA slot, `safeMode`. |
 | Health | `wifi_signal`, `internal_temperature`, `uptime`, `wifi_info` | `health` every 60 s. |
 | Restart | A restart button | `restart`. |
