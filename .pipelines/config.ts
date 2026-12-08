@@ -1,0 +1,129 @@
+import {
+  config,
+  helmTarget,
+  secret,
+  secretRef,
+  z,
+  type Secret,
+} from '@olivervea/pipelines';
+
+export const GITHUB_TOKEN = secret(
+  'GITHUB_TOKEN',
+  'GitHub read token used to fetch the repo tarball.',
+);
+export const SSH_PRIVATE_KEY = secret(
+  'SSH_PRIVATE_KEY',
+  'SSH key for ssh deploy targets: pulling the image and running helm on the host.',
+);
+export const BETA_TOKEN = secret(
+  'BETA_TOKEN',
+  'Machine token of beta (its Auth:Tokens:beta-test): beta-test runs the API tests with it.',
+);
+export const DEX_GITHUB_SECRET_BETA = secret(
+  'DEX_GITHUB_SECRET_BETA',
+  "Client secret of beta's GitHub OAuth app, which beta's bundled Dex signs users in through.",
+);
+export const DEX_GITHUB_SECRET_PROD = secret(
+  'DEX_GITHUB_SECRET_PROD',
+  "Client secret of prod's GitHub OAuth app, which prod's bundled Dex signs users in through.",
+);
+
+export const IMAGE = config(
+  'image',
+  'Where the app image is pushed.',
+  z.object({
+    repository: z
+      .string()
+      .describe('Registry repository, e.g. registry.example.com/olve-webkvm.'),
+    registryMap: z
+      .record(z.string(), z.string())
+      .optional()
+      .describe(
+        'Pull-through caches for the base images (registry → mirror prefix); unset = none.',
+      ),
+  }),
+);
+
+// The same shape as Olve.Pipelines' own `auth`: the chart maps it onto Auth__* (src/deploy/helm/values.yaml).
+const Auth = z.discriminatedUnion('mode', [
+  z.object({
+    mode: z
+      .literal('none')
+      .describe(
+        'Every endpoint is anonymous. Only for local or trusted-network instances.',
+      ),
+  }),
+  z.object({
+    mode: z
+      .literal('dex')
+      .describe('A Dex with a GitHub upstream: the bundled one, or an existing one.'),
+    issuer: z
+      .url()
+      .describe(
+        "Bundled: https://<host>/dex (the edge routes /dex to the Dex Service). Existing: that Dex's issuer.",
+      ),
+    bundled: z
+      .boolean()
+      .default(true)
+      .describe(
+        'false: use an existing Dex at `issuer` instead of running one; it must have `clientId` as a public static client with https://<host>/callback as a redirect URI (and load groups for allow.orgs).',
+      ),
+    clientId: z.string().default('olve-webkvm'),
+    frontendClientId: z.string().optional(),
+    allow: z
+      .object({
+        subjects: z
+          .array(z.string())
+          .default([])
+          .describe('Stable subject ids (sub), matched exactly.'),
+        users: z
+          .array(z.string())
+          .default([])
+          .describe("GitHub logins, matched against Dex's preferred_username claim."),
+        orgs: z
+          .array(z.string())
+          .default([])
+          .describe('GitHub orgs or org:team, matched against the groups claim.'),
+        emails: z.array(z.string()).default([]),
+      })
+      .prefault({})
+      .describe('Who may use the service; the chart refuses dex mode without an entry.'),
+  }),
+  z.object({
+    mode: z.literal('authentik'),
+    authority: z.url(),
+    audience: z.string(),
+    frontendAuthority: z.url().optional(),
+    frontendAudience: z.string().optional(),
+  }),
+]);
+
+// The bundled Dex's GitHub OAuth app per stage (callback URL <issuer>/callback). The chart renders its
+// Secret; one entry per stage, so each deploy reads only its own stage's secret.
+const dexGitHub = <const N extends string>(stage: string, clientSecret: Secret<N>) =>
+  config(
+    `dex${stage}`,
+    `The GitHub OAuth app ${stage.toLowerCase()}'s bundled Dex signs users in through; unset with an existing Dex (auth.bundled: false).`,
+    z
+      .object({
+        clientId: z.string().describe("The GitHub OAuth app's Client ID."),
+        clientSecret: secretRef(clientSecret),
+      })
+      .optional(),
+  );
+export const DEX_BETA = dexGitHub('Beta', DEX_GITHUB_SECRET_BETA);
+export const DEX_PROD = dexGitHub('Prod', DEX_GITHUB_SECRET_PROD);
+
+export const AUTH = config('auth', 'How users sign in to the deployed service.', Auth);
+
+const stageOverrides = {
+  auth: Auth.optional().describe('Replaces `auth` for this target.'),
+};
+export const TARGET = config(
+  'target',
+  'Where beta and prod are deployed: inCluster or ssh.',
+  z.object({
+    beta: helmTarget({ release: 'olve-webkvm' }, stageOverrides),
+    prod: helmTarget({ release: 'olve-webkvm' }, stageOverrides),
+  }),
+);

@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/backend/Olve.WebKVM/Olve.WebKVM.csproj" />
+  </Folder>
+  <Folder Name="/test/">
+    <Project Path="src/backend/Olve.WebKVM.UnitTests/Olve.WebKVM.UnitTests.csproj" />
+    <Project Path="src/backend/Olve.WebKVM.ApiTests/Olve.WebKVM.ApiTests.csproj" />
+  </Folder>
+</Solution>

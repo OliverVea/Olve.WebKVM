@@ -1,0 +1,26 @@
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.0" />
+    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="11.0.0" />
+    <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="11.0.0" />
+    <!-- BannedSymbols.txt in the service project: real time only through TimeProvider. -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
+    <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.25.0" />
+    <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.0.1" />
+    <PackageVersion Include="Olve.Results" Version="0.63.2" />
+    <PackageVersion Include="Olve.Results.TUnit" Version="0.63.2" />
+    <PackageVersion Include="Olve.TypeSpec" Version="0.63.2" />
+    <PackageVersion Include="Olve.Utilities" Version="0.63.2" />
+    <PackageVersion Include="Olve.Validation" Version="0.63.2" />
+    <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
+    <PackageVersion Include="Rocks" Version="11.0.0" />
+    <PackageVersion Include="TUnit" Version="1.90.6" />
+    <!-- The hang dump for the pipeline's test run (tools/check.sh, full mode): a hung test host is dumped, naming the tests still running. Same version as TUnit's Microsoft.Testing.Platform. -->
+    <PackageVersion Include="Microsoft.Testing.Extensions.HangDump" Version="2.5.3" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,7 @@
+# Beta overlay, applied on top of values.yaml through the beta target's `values` in the pipeline
+# config. Only the values that differ from prod for the apps-beta deploy.
+config:
+  # Debug the SPA login in beta: surface our JWT diagnostics (validated/challenge at Debug;
+  # failures already log at Warning) plus the framework's own JwtBearer detail. Beta-only.
+  Logging__LogLevel__Olve.WebKVM.Auth: "Debug"
+  Logging__LogLevel__Microsoft.AspNetCore.Authentication: "Debug"

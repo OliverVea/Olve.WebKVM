@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    API tests: the service's behaviour over raw HTTP, one suite with a selectable target (ApiTarget):
+    in-process via WebApplicationFactory by default, or any running server when API_BASE_URL is set
+    (`tools/api-image.sh` runs them against the Docker image, the pipeline's beta-test against live beta).
+    On by default; opt out with -p:RunApiTests=false.
+  -->
+  <PropertyGroup>
+    <IsTestProject Condition="'$(RunApiTests)' == 'false'">false</IsTestProject>
+    <IsTestingPlatformApplication Condition="'$(RunApiTests)' == 'false'">false</IsTestingPlatformApplication>
+    <OutputType Condition="'$(RunApiTests)' == 'false'">Library</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" />
+    <PackageReference Include="TUnit" />
+    <PackageReference Include="Microsoft.Testing.Extensions.HangDump" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Olve.WebKVM/Olve.WebKVM.csproj" />
+  </ItemGroup>
+
+</Project>

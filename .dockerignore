@@ -1,0 +1,11 @@
+.git
+.claude
+.template.config
+TestResults
+**/bin
+**/obj
+# Frontend: never ship the host's node_modules (wrong libc/arch) or a stale build into the
+# image context; the Dockerfile builds it with a clean `bun install`.
+**/node_modules
+src/frontend/dist
+artifacts

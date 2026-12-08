@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Olve.WebKVM — messages</title>
+    <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <!-- An installable web app: the manifest names it and its icons; src/pwa/ registers /sw.js. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1e293b" media="(prefers-color-scheme: dark)" />
+    <meta name="apple-mobile-web-app-title" content="WebKVM" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --edge: color-mix(in oklab, currentColor 14%, transparent);
+      }
+      body {
+        font: 15px/1.5 system-ui, sans-serif;
+        max-width: 46rem;
+        margin: 3rem auto;
+        padding: 0 1.25rem;
+      }
+      header h1 {
+        font-size: 1.4rem;
+        margin: 0 0 0.25rem;
+      }
+      header p {
+        margin: 0 0 1.5rem;
+        opacity: 0.7;
+      }
+      details {
+        margin: 0 0 1.5rem;
+        border: 1px solid var(--edge);
+        border-radius: 8px;
+        padding: 0.5rem 0.9rem;
+      }
+      summary {
+        cursor: pointer;
+        font-weight: 600;
+      }
+      .auth-bar {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 0.6rem;
+        min-height: 2rem;
+        margin: 0 0 1.5rem;
+      }
+      .auth-bar .who {
+        opacity: 0.75;
+        font-size: 0.9rem;
+      }
+      .auth-bar button {
+        font: inherit;
+        cursor: pointer;
+        border: 1px solid var(--edge);
+        border-radius: 6px;
+        background: transparent;
+        color: inherit;
+        padding: 0.35rem 0.8rem;
+      }
+      .auth-bar button:hover {
+        background: color-mix(in oklab, currentColor 8%, transparent);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Messages</h1>
+      <p>
+        A vanilla Web Component (<code>&lt;message-list&gt;</code>) talking to the live
+        <code>Olve.WebKVM</code> through a Hey API TypeScript client generated from the contract.
+      </p>
+    </header>
+
+    <!-- Log in / who's-logged-in + log out, populated by main.ts. GET is anonymous so the list
+         loads either way; creating, editing and deleting need a login (OIDC + PKCE via the bundled Dex). -->
+    <div id="auth" class="auth-bar"></div>
+
+    <message-list></message-list>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
