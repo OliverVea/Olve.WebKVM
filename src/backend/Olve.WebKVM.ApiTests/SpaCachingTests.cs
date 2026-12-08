@@ -17,7 +17,7 @@ public partial class SpaCachingTests(ApiTarget target)
     [Test]
     [Arguments("/", Revalidate)]
     [Arguments("/index.html", Revalidate)]
-    [Arguments("/messages/some-message", Revalidate)] // a client-side route, answered with the index
+    [Arguments("/switches/some-switch", Revalidate)] // a client-side route, answered with the index
     [Arguments("/icons/icon-192.png", "public, max-age=86400")]
     public async Task SpaFile_Anonymous_HasCacheControl(string path, string cacheControl)
     {

@@ -154,9 +154,9 @@ describe("the generated service worker", () => {
   });
 
   it.each([
-    ["GET", "/api/messages", "cors"],
+    ["GET", "/api/switches", "cors"],
     ["GET", "/api/auth-config", "cors"],
-    ["POST", "/api/messages", "cors"],
+    ["POST", "/api/switches/42/requests", "cors"],
     ["GET", "/callback?code=abc&state=xyz", "navigate"],
     ["GET", "/dex/auth?client_id=x", "navigate"],
     ["GET", "/dex/.well-known/openid-configuration", "cors"],
@@ -183,11 +183,11 @@ describe("the generated service worker", () => {
     const sw = runWorker(source, caches, online);
     await sw.install();
 
-    const page = await sw.request("/messages/42", { mode: "navigate" });
-    expect(await page?.text()).toBe("network /messages/42");
+    const page = await sw.request("/switches/42", { mode: "navigate" });
+    expect(await page?.text()).toBe("network /switches/42");
 
     const down = runWorker(source, caches, offline);
-    const fallback = await down.request("/messages/42", { mode: "navigate" });
+    const fallback = await down.request("/switches/42", { mode: "navigate" });
     expect(await fallback?.text()).toBe(`cached ${ORIGIN}/index.html`);
   });
 

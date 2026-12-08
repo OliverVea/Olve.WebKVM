@@ -32,7 +32,7 @@ export async function unwrap<T>(
 
 /**
  * Build the client. `getToken` attaches `Authorization: Bearer <token>` when a token is available,
- * and nothing otherwise, so anonymous `GET /api/messages` keeps working. `onUnauthorized` adds a
+ * and nothing otherwise, so anonymous calls (`GET /api/auth-config`) keep working. `onUnauthorized` adds a
  * 401 → refresh → retry-once safety net (for the rare case a token is revoked or expires between
  * the proactive refresh and the request). Omit both for a purely anonymous client.
  */

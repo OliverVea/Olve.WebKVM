@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Olve.WebKVM — messages</title>
+    <title>Olve.WebKVM</title>
     <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <!-- An installable web app: the manifest names it and its icons; src/pwa/ registers /sw.js. -->
@@ -68,18 +68,16 @@
   </head>
   <body>
     <header>
-      <h1>Messages</h1>
+      <h1>Olve.WebKVM</h1>
       <p>
-        A vanilla Web Component (<code>&lt;message-list&gt;</code>) talking to the live
-        <code>Olve.WebKVM</code> through a Hey API TypeScript client generated from the contract.
+        Switches the KVMs and the USB switch over Wi-Fi. The API is at <code>/api</code>; this page
+        has no switch controls yet.
       </p>
     </header>
 
-    <!-- Log in / who's-logged-in + log out, populated by main.ts. GET is anonymous so the list
-         loads either way; creating, editing and deleting need a login (OIDC + PKCE via the bundled Dex). -->
+    <!-- Log in / who's-logged-in + log out, populated by main.ts. Every API call but the auth config
+         needs a login (OIDC + PKCE via the bundled Dex). -->
     <div id="auth" class="auth-bar"></div>
-
-    <message-list></message-list>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -26,17 +26,20 @@ public class RoutingTests(ApiTarget target)
     {
         using var client = target.CreateAuthenticatedClient();
 
-        using var response = await client.SendAsync(new HttpRequestMessage(HttpMethod.Patch, "/api/messages"));
+        using var response = await client.SendAsync(new HttpRequestMessage(HttpMethod.Patch, "/api/switches"));
 
         await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.MethodNotAllowed);
     }
 
     [Test]
-    public async Task Create_NotJson_Returns415()
+    public async Task Request_NotJson_Returns415()
     {
         using var client = target.CreateAuthenticatedClient();
 
-        using var response = await client.PostAsync("/api/messages", new StringContent("text", System.Text.Encoding.UTF8, "text/plain"));
+        // A switch id no target has, and a body that is never bound: nothing can be pressed.
+        using var response = await client.PostAsync(
+            $"/api/switches/{Guid.NewGuid()}/requests",
+            new StringContent("text", System.Text.Encoding.UTF8, "text/plain"));
 
         await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.UnsupportedMediaType);
     }

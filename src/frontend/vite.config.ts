@@ -13,8 +13,8 @@ const api = fileURLToPath(new URL("../../artifacts/clients/ts", import.meta.url)
 //                     `kubectl port-forward svc/olve-webkvm 18080:80`, or a local
 //                     `dotnet run`). On the tailnet: https://olve-webkvm-beta.ovea.pro
 //
-// In a production build the component reads VITE_API_BASE_URL (falling back to same-origin),
-// so deploy the static bundle behind the same host that serves the API, or set it explicitly.
+// A production build calls the API same-origin: deploy the static bundle behind the host that
+// serves the API.
 export default defineConfig(() => {
   const target = process.env.VITE_API_TARGET ?? "http://localhost:18080";
   return {

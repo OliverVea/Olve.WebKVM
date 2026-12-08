@@ -8,7 +8,7 @@ using Olve.Utilities.Stores;
 
 namespace Olve.WebKVM.UnitTests.Stores;
 
-/// <summary>A minimal entity for exercising the generic persister independent of the Message feature.</summary>
+/// <summary>A minimal entity for exercising the generic persister independent of any feature's entity.</summary>
 public sealed record TestEntity(Id<TestEntity> Id, string Name) : IHasId<Id<TestEntity>>;
 
 /// <summary>

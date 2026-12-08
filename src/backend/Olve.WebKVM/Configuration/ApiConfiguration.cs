@@ -18,6 +18,5 @@ public static class ApiConfiguration
         var api = app.UseServiceApi();
         api.HealthGet.AllowAnonymous();
         api.AuthConfigGet.AllowAnonymous();
-        api.MessagesList.AllowAnonymous();
     }
 }

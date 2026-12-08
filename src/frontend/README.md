@@ -1,9 +1,9 @@
 # src/frontend/ — vanilla Web Components + TypeScript
 
 The template's companion frontend: a no-framework, **vanilla Web Components** app in
-**TypeScript**, consuming the backend through a client generated from the contract. It renders the
-same `Message` CRUD feature the API exposes, proving the client-gen → component → API loop
-end to end (DESIGN §2).
+**TypeScript**, consuming the backend through a client generated from the contract. It has no components yet:
+the page is the auth bar, and `api-client.ts` is how a component calls the generated client
+(DESIGN §2).
 
 ## Stance (why it looks like this)
 
@@ -23,14 +23,12 @@ end to end (DESIGN §2).
 
 ```
 src/frontend/
-├─ index.html                 demo page (mounts <message-list>, optional token field)
+├─ index.html                 the page: a header and the auth bar
 ├─ vite.config.ts             dev server + API proxy
 ├─ src/
-│  ├─ main.ts                 entry: builds the client, defines the element, wires it
+│  ├─ main.ts                 entry: OIDC, the auth bar and the service worker
 │  ├─ base-element.ts         BaseElement — the explicit-render seam + escapeHtml
 │  ├─ api-client.ts           client factory (+ optional Bearer auth), unwrap and ApiError
-│  ├─ components/
-│  │  └─ message-list.ts      <message-list> — the first real component (CRUD)
 ```
 
 The SPA is an installable web app (PWA); how its service worker caches and updates is in
@@ -53,7 +51,7 @@ bun install
 bun run dev                                     # http://localhost:5173
 ```
 
-The dev server proxies `/api` to the backend (the client calls `/api/messages`). Point it
+The dev server proxies `/api` to the backend. Point it
 at a running API:
 
 ```bash
@@ -66,9 +64,9 @@ VITE_API_TARGET=http://localhost:5080 bun run dev
 VITE_API_TARGET=https://olve-webkvm-beta.ovea.pro bun run dev
 ```
 
-`GET /api/messages` is anonymous, so the list loads with no auth. Creating / editing / deleting
-need a login — click **Log in** to run the OIDC flow (see below); the access token is then
-attached as a Bearer token automatically (otherwise writes return `401`).
+Every `/api` call but `GET /api/auth-config` needs a login — click **Log in** to run the OIDC
+flow (see below); the access token is then attached as a Bearer token automatically (otherwise
+calls return `401`).
 
 ## Authentication (OIDC + PKCE)
 
@@ -109,11 +107,7 @@ bun run preview    # serve the built bundle
 
 By default this template is **served same-origin**: the [root `Dockerfile`](../Dockerfile) has a
 Node stage that runs this build and copies `dist/` into the API's `wwwroot`, so the deployed
-backend serves the SPA at `/` and the JSON API at `/api/` (`GET /api/messages` is anonymous). No
-base URL needed — the client uses same-origin.
-
-To instead deploy the bundle on a *different* host than the API, set the base URL at build time:
-`VITE_API_BASE_URL=https://api.example.com bun run build`.
+backend serves the SPA at `/` and the JSON API at `/api/`, same-origin.
 
 ## Test
 
@@ -127,8 +121,8 @@ bun run test:watch
 ```
 
 The shipped tests cover `BaseElement` (including the "no auto-render on attribute change"
-hard rule), `escapeHtml`, and `<message-list>` over the real client with a faked `fetch` (render,
-empty state, the 401 auth path, problem messages, create/delete → reload).
+hard rule), `escapeHtml`, and `api-client.ts` over generated calls with a faked `fetch` (the
+bearer token, 401 → refresh → retry once, problems → `ApiError`).
 
 ## Lint & format
 

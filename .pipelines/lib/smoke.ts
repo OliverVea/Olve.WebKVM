@@ -14,22 +14,13 @@ function check(ok: boolean, what: string): asserts ok {
 export const waitHealthy = (ctx: Ctx, url: string) =>
   httpHealthCheck(ctx, `${url}/health`, { attempts: 6, delaySeconds: 5 });
 
+// A switch id no deployment has: the rejected write could never press a button.
+const NO_SWITCH = '00000000-0000-0000-0000-000000000000';
+
 // Read-only (plus one rejected write), so it is safe against prod.
 export async function smokeTest(ctx: Ctx, release: Infer<typeof HelmRelease>) {
   const url = release.url ?? serviceUrl(release);
   await waitHealthy(ctx, url);
-
-  const page = await ctx.http.getJson<{
-    items?: unknown;
-    pageNumber?: number;
-    totalCount?: number;
-  }>(`${url}/api/messages?page=1&pageSize=5`);
-  check(
-    Array.isArray(page.items) &&
-      page.pageNumber === 1 &&
-      typeof page.totalCount === 'number',
-    '/api/messages did not answer a page',
-  );
 
   const auth = await ctx.http.getJson<{ authority?: string; clientId?: string }>(
     `${url}/api/auth-config`,
@@ -41,14 +32,20 @@ export async function smokeTest(ctx: Ctx, release: Infer<typeof HelmRelease>) {
 
   await checkSpa(ctx, url);
 
-  const write = await ctx.http.fetch(`${url}/api/messages`, {
+  const read = await ctx.http.fetch(`${url}/api/switches`, { method: 'GET' });
+  check(
+    read.status === 401,
+    `an anonymous GET /api/switches answered ${read.status}, expected 401`,
+  );
+
+  const write = await ctx.http.fetch(`${url}/api/switches/${NO_SWITCH}/requests`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text: 'smoke test' }),
+    body: JSON.stringify({ input: 1 }),
   });
   check(
     write.status === 401,
-    `an anonymous POST /api/messages answered ${write.status}, expected 401`,
+    `an anonymous POST /api/switches/{id}/requests answered ${write.status}, expected 401`,
   );
 
   ctx.log('smoke test passed', { url, authority: auth.authority });

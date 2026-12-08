@@ -1,25 +1,8 @@
-import { createClient } from "./api-client.js";
 import * as auth from "./auth/oidc.js";
 import { escapeHtml } from "./base-element.js";
-import { MessageList } from "./components/message-list.js";
 
 import { registerServiceWorker } from "./pwa/register.js";
 import { showUpdateBanner } from "./pwa/update-banner.js";
-
-// In dev, same-origin → Vite proxies /api to the backend (see vite.config.ts). In a build, set
-// VITE_API_BASE_URL to point at the API host (defaults to same-origin, which is how we deploy).
-const baseUrl = import.meta.env.VITE_API_BASE_URL ?? window.location.origin;
-
-// One client for the whole app. getAccessToken() returns null when logged out (so anonymous GET
-// keeps working) or a fresh bearer when logged in; onUnauthorized refreshes + retries on a 401.
-const client = createClient(baseUrl, {
-  getToken: auth.getAccessToken,
-  onUnauthorized: auth.refresh,
-});
-
-customElements.define(MessageList.tagName, MessageList);
-const list = document.querySelector<MessageList>(MessageList.tagName);
-if (list) list.client = client;
 
 // --- auth bar: log in / who's-logged-in + log out ---
 const bar = document.querySelector<HTMLElement>("#auth");
@@ -42,7 +25,7 @@ function renderAuthBar(): void {
 auth.onChange(renderAuthBar);
 
 // Bootstrap OIDC — completes the redirect callback if this load is one, otherwise restores a
-// persisted session — then reflect the result. The list loads regardless (GET is anonymous).
+// persisted session — then reflect the result.
 auth
   .init()
   .then(renderAuthBar)

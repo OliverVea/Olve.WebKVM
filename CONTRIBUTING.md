@@ -9,7 +9,6 @@ src/
 ├── backend/
 │   ├── Olve.WebKVM/              The server (minimal API on the generated surface, Native AOT)
 │   │   ├── Configuration/              Host, logging, auth, telemetry, API wiring, the error writer
-│   │   ├── Messages/                   The worked example: message CRUD
 │   │   ├── Switches/                   The configured switches (Kvm:Switches), their observed state (SwitchMonitor) and endpoints
 │   │   ├── Requests/                   Switch requests: accepted (202), pressed one at a time per switch, in memory
 │   │   ├── Drivers/                    IKvmDriver, the XIAO link: in-memory, and the ESPHome stub
@@ -78,8 +77,8 @@ Sources, highest first: command-line args (`--Port 9090`), user secrets (`dotnet
 them to OpenObserve; the app holds no telemetry credentials. OTLP export is off by default; the chart's
 `telemetry` value turns it on (`exporter: otlp`, `endpoint`, `protocol`, and `headers` from a Secret).
 
-**Persistence.** `Messages` and the switches are in-memory `EntityStore`s. `Storage:Mode=Persistent`
-loads them on startup and saves a debounced JSON snapshot of each to `Storage:Directory` (`FileSnapshotStore`,
+**Persistence.** The switches are an in-memory `EntityStore`. `Storage:Mode=Persistent` loads it on
+startup and saves a debounced JSON snapshot to `Storage:Directory` (`FileSnapshotStore`,
 wired in `Stores/StorageServices.cs`). Everything sits behind the `ISnapshotStore` seam (`Stores/`), so
 moving to S3 or a database is a swap at registration. A switch keeps its id across restarts by its
 `Kvm:Switches` key. A switch's observed state and the switch requests are never persisted: after a
@@ -110,10 +109,6 @@ Nothing generated is committed. There is no C# client: the API tests talk raw HT
 | GET | `/` | No | The SPA (`src/frontend/`), served from `wwwroot` |
 | GET | `/health` | No | 200 when up |
 | GET | `/api/auth-config` | No | Public OIDC settings for the SPA login |
-| GET | `/api/messages?page=<n>&pageSize=<n>` | No | List messages (1-based pages) |
-| POST | `/api/messages` | Yes | Create a message (`{ "text": "…" }`) |
-| PUT | `/api/messages/{id}` | Yes | Update a message |
-| DELETE | `/api/messages/{id}` | Yes | Delete a message |
 | GET | `/api/switches` | Yes | Every switch with its observed state, by key |
 | GET | `/api/switches/{id}` | Yes | One switch |
 | POST | `/api/switches/{id}/requests` | Yes | Ask for an input (`{ "input": n }`): 202 with `Location`, or 400/404/503 |
@@ -192,8 +187,8 @@ with `pl dev describe`.
 2. `deploy-beta` (Helm, `apps-beta`) → `beta-test`: the whole API test suite against beta's in-cluster
    Service with beta's machine token (`BETA_TOKEN`), that beta's Dex answers discovery with the issuer
    the SPA is given, and the SPA.
-3. `deploy-prod` (`apps`) → `prod-test`: read-only smoke test (`/health`, `/api/messages`,
-   `/api/auth-config`, the SPA, an anonymous write answering 401).
+3. `deploy-prod` (`apps`) → `prod-test`: read-only smoke test (`/health`, `/api/auth-config`,
+   the SPA, and an anonymous read and write of the switch API answering 401).
 
 Any failure stops the run before prod; `deployTo=beta` stops after beta. Secrets are by name only
 (`GITHUB_TOKEN`, `SSH_PRIVATE_KEY`, `BETA_TOKEN`, `DEX_GITHUB_SECRET_BETA`, `DEX_GITHUB_SECRET_PROD`, set with

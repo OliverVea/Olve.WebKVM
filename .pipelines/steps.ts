@@ -29,7 +29,7 @@ export const test = implement(
 
 const API_TESTS = 'src/backend/Olve.WebKVM.ApiTests';
 
-// The suite writes (and deletes) messages, so it runs against beta only.
+// The whole API suite runs against beta; prod gets the read-only smoke test (prodTest).
 export const betaTest = implement(
   step({
     name: 'beta-test',
@@ -61,7 +61,7 @@ export const prodTest = implement(
   step({
     name: 'prod-test',
     description:
-      'Read-only smoke test of prod: health, the messages API, the auth config, the SPA and that writes need a token.',
+      'Read-only smoke test of prod: health, the auth config, the SPA and that the switch API needs a token.',
     image: 'alpine:3.22',
     input: { release: HelmRelease },
     timeoutSeconds: 180,

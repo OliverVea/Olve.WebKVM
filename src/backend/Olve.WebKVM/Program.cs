@@ -1,5 +1,4 @@
 using Olve.WebKVM.Configuration;
-using Olve.WebKVM.Messages;
 using Olve.WebKVM.Stores;
 using Olve.WebKVM.Streaming;
 using Olve.WebKVM.Switches;
@@ -14,7 +13,6 @@ builder.ConfigureAuthentication();
 builder.ConfigureTelemetry();
 builder.Services.AddApi();
 var storage = builder.Services.AddSnapshotStorage(builder.Configuration);
-builder.Services.AddMessageServices(storage);
 builder.Services.AddKvmServices(builder.Configuration, storage);
 builder.Services.AddStreamingServices();
 

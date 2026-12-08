@@ -11,7 +11,7 @@ namespace Olve.WebKVM.Stores;
 /// <typeparam name="T">The entity type held by the store.</typeparam>
 public sealed class EntityStorePersisterOptions<T>
 {
-    /// <summary>The snapshot key, e.g. <c>"messages.json"</c>.</summary>
+    /// <summary>The snapshot key, e.g. <c>"switches.json"</c>.</summary>
     public required string Key { get; init; }
 
     /// <summary>Serializes the whole-store snapshot to bytes.</summary>
