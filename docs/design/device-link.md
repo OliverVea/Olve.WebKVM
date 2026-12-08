@@ -535,7 +535,7 @@ image and async throughout, but the link, TLS and OTA would need to be built by 
 
 | Function | From ESPHome | In the firmware |
 | --- | --- | --- |
-| Presses | K1–K4 on GPIO3–6 (D1–D4), open-drain, active low, 150 ms | The same pins and timing. One press at a time; answered with `pressed`. |
+| Presses | K1–K4 on GPIO3–6 (D1–D4), open-drain, active low, 150 ms; `Input N` pressed KN | The same pins and timing. Each input presses the line that selects it (`protocol::press`): on the KCEVE KVM K1–K4 select inputs 4, 3, 2, 1, so ESPHome's `Input N` selected input 5 − N. One press at a time; answered with `pressed`. |
 | `JP1` state | `GPIO1` → GPIO7 (D5), `GPIO2` → GPIO10 (D10), `SW` → GPIO20 (D7); inputs, no pulls. Settle 30 ms. Input = (g1 ? 2 : 0) + (g2 ? 1 : 0) + 1. `starting` until a strobe completes (`SW` low under 2.5 s, then high) or `SW` is high with no edge for 3 s. An input shows once `SW` is high and stable for 100 ms. `off` once `SW` is low for 2.5 s or more. Re-checked every 250 ms. | The same state machine, in `protocol` with an injected clock and tested on the host; it sends `state` on change. "Ours" (our own press within 5 s) moves to the service, which knows its presses. |
 | Serial log | UART RX only on GPIO8 (D8), 115200, pull-up, 4 KB buffer. Cut at LF; CR and NUL dropped; non-printables as `\xNN` (upper-case hex); cut at 200 bytes (an escape at the cut can make a line 203 characters); an unterminated tail after 1 s idle. A ring of 50 for replay. A queue of 100 paced at 150 ms. | The same cutting, numbered per boot, sent in batches (`serial`). The 150 ms pacing goes: it existed only for ESPHome's entities. `Routing Change PortN` (input 4 − N) and EDID dumps stay in the lines; the service can parse them later if a switch without `JP1` needs it. |
 | Boot report | `debug` reset reason, `version`, `uptime` | `hello`: reset reason, firmware, `bootId`, uptime, OTA slot, `safeMode`. |
@@ -553,7 +553,7 @@ image and async throughout, but the link, TLS and OTA would need to be built by 
 | Watchdog | The ESP-IDF task watchdog (10 s) on the main loop, the link and the press task; the interrupt watchdog. Wi-Fi down for 15 minutes restarts the device, which doesn't go to setup. |
 | Factory reset | Reset to setup (above): from WebKVM, the power-cycle pattern, or on the bench. |
 | Remote logs | `log` messages through the link (a RAM ring carries the lines from a disconnected spell). The reset reason in `hello`; the switch's serial log in `serial`. |
-| Local debug over USB | A console on the C3's USB Serial/JTAG: ESP-IDF's log plus `status`, `mem`, `log debug`, `reset-setup` and `restart`. **Bench only.** The XIAO's 5 V pad is its USB VBUS with no diode, so USB-C must never be plugged in while the XIAO is powered from the switch. On the carrier board, pull the LINK shunt and unplug the switch harness first. |
+| Local debug over USB | A console on the C3's USB Serial/JTAG: ESP-IDF's log plus `status`, `mem`, `lines`, `log debug`, `reset-setup` and `restart`. **Bench only.** The XIAO's 5 V pad is its USB VBUS with no diode, so USB-C must never be plugged in while the XIAO is powered from the switch. On the carrier board, pull the LINK shunt and unplug the switch harness first. |
 
 ### Storage and image size
 

@@ -5,6 +5,7 @@ use std::sync::Mutex;
 
 use esp_idf_svc::nvs::{EspDefaultNvsPartition, EspNvs, NvsDefault};
 use webkvm_protocol::boot::Stored;
+use webkvm_protocol::press::LineMap;
 
 const NAMESPACE: &str = "webkvm";
 const PROVISIONING_KEYS: [&str; 5] = ["wifi_ssid", "wifi_pass", "link_host", "device_id", "credential"];
@@ -64,6 +65,24 @@ impl Store {
         // The credential first: a wipe cut short leaves the device unprovisioned.
         for key in PROVISIONING_KEYS.iter().rev() {
             nvs.remove(key)?;
+        }
+        Ok(())
+    }
+
+    /// The press map set on the console, if any. Reset to setup keeps it: it belongs to the switch's wiring.
+    pub fn lines(&self) -> Option<LineMap> {
+        let nvs = self.nvs.lock().unwrap();
+        Self::get_str(&nvs, "lines").and_then(|s| LineMap::parse(&s))
+    }
+
+    /// `None` goes back to the default.
+    pub fn set_lines(&self, lines: Option<LineMap>) -> anyhow::Result<()> {
+        let nvs = self.nvs.lock().unwrap();
+        match lines {
+            Some(l) => nvs.set_str("lines", &l.to_string())?,
+            None => {
+                nvs.remove("lines")?;
+            }
         }
         Ok(())
     }

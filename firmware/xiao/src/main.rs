@@ -14,6 +14,7 @@ use webkvm_protocol::boot::{self, BootGuard};
 use webkvm_protocol::elapsed;
 use webkvm_protocol::jp1::Jp1State;
 use webkvm_protocol::link::{Credentials, DeviceInfo};
+use webkvm_protocol::press::LineMap;
 use webkvm_protocol::serial::SerialLog;
 use webkvm_protocol::setup::Progress;
 
@@ -76,6 +77,8 @@ pub struct Shared {
     pub serial: Mutex<SerialLog>,
     pub jp1: Mutex<Jp1State>,
     pub link_up: AtomicBool,
+    /// Which line selects each input.
+    pub lines: Mutex<LineMap>,
 }
 
 /// Forgets the provisioning and restarts into setup.
@@ -145,6 +148,7 @@ fn run() -> anyhow::Result<()> {
     let sysloop = EspSystemEventLoop::take()?;
     let wifi = Wifi::new(peripherals.modem, sysloop)?;
     let provisioning = store.provisioning();
+    let lines = store.lines().unwrap_or_default();
     let shared = Arc::new(Shared {
         info,
         safe_mode,
@@ -160,13 +164,16 @@ fn run() -> anyhow::Result<()> {
         serial: Mutex::new(SerialLog::new()),
         jp1: Mutex::new(Jp1State::Starting),
         link_up: AtomicBool::new(false),
+        lines: Mutex::new(lines),
     });
 
     let (tx, rx) = mpsc::channel::<Event>();
     let presses = if safe_mode {
         None
     } else {
-        let presses = hw::start_presses(tx.clone()).map_err(|e| log::error!(target: "kvm", "presses: {e:#}")).ok();
+        let presses = hw::start_presses(shared.clone(), tx.clone())
+            .map_err(|e| log::error!(target: "kvm", "presses: {e:#}"))
+            .ok();
         if let Err(e) = hw::start_jp1(shared.clone(), tx.clone()) {
             log::error!(target: "kvm", "JP1: {e:#}");
         }

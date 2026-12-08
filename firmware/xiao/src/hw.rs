@@ -1,5 +1,6 @@
 //! The switch's lines (kvm-carrier README "Firmware for this board", ESPHome's `common/` packages):
-//! - presses: K1–K4 on D1–D4 (GPIO3–6), open-drain, low for 150 ms, one at a time;
+//! - presses: K1–K4 on D1–D4 (GPIO3–6), open-drain, low for 150 ms, one at a time; which line selects which input
+//!   is the press map (`protocol::press`, `lines` on the console);
 //! - `JP1`: `GPIO1` → D5 (GPIO7), `GPIO2` → D10 (GPIO10), `SW` → D7 (GPIO20), inputs without pulls;
 //! - the serial log: UART1 RX on D8 (GPIO8), 115200 8N1, pull-up, a 4 KB buffer, no TX pin.
 //! In safe mode none of these are set up: the pins stay as reset left them, high-Z.
@@ -15,6 +16,7 @@ use esp_idf_svc::hal::units::Hertz;
 use esp_idf_svc::sys::TickType_t;
 use webkvm_protocol::jp1::{Jp1Decoder, Jp1Lines, Jp1State};
 use webkvm_protocol::serial::LineCutter;
+use webkvm_protocol::KvmInput;
 
 use crate::sys::{self, gpio};
 use crate::{Event, Shared};
@@ -55,7 +57,7 @@ impl Presses {
 }
 
 /// The press task: one press at a time, each answered once its line is released.
-pub fn start_presses(events: Sender<Event>) -> anyhow::Result<Presses> {
+pub fn start_presses(shared: Arc<Shared>, events: Sender<Event>) -> anyhow::Result<Presses> {
     for pin in BUTTON_PINS {
         gpio::button_line(pin);
     }
@@ -68,9 +70,11 @@ pub fn start_presses(events: Sender<Event>) -> anyhow::Result<Presses> {
         loop {
             sys::feed_watchdog();
             let Ok(req) = rx.recv_timeout(Duration::from_secs(1)) else { continue };
-            let pin = BUTTON_PINS[(req.input - 1) as usize];
+            let Some(input) = KvmInput::new(req.input.into()) else { continue };
+            let line = shared.lines.lock().unwrap().line(input);
+            let pin = BUTTON_PINS[usize::from(line - 1)];
             busy_task.store(true, Ordering::Relaxed);
-            log::info!(target: "kvm", "Pressing button {}", req.input);
+            log::info!(target: "kvm", "Pressing K{line} for input {input}");
             gpio::set(pin, false);
             sys::sleep_ms(PRESS_MS);
             gpio::set(pin, true);

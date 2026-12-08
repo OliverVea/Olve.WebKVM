@@ -4,10 +4,12 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use log::Level;
+use webkvm_protocol::press::LineMap;
+use webkvm_protocol::KvmInput;
 
 use crate::{logger, sys, wifi, Shared};
 
-const HELP: &str = "commands: status, mem, log debug, log info, reset-setup, restart, help";
+const HELP: &str = "commands: status, mem, lines [4321|default], log debug, log info, reset-setup, restart, help";
 
 pub fn start(shared: Arc<Shared>) -> anyhow::Result<()> {
     std::thread::Builder::new().name("console".into()).stack_size(4 * 1024).spawn(move || {
@@ -60,8 +62,39 @@ fn run(shared: &Shared, cmd: &str) {
             sys::restart();
         }
         "help" => println!("{HELP}"),
-        other => println!("unknown command {other:?}; {HELP}"),
+        "lines" => println!("{}", lines_text(*shared.lines.lock().unwrap())),
+        other => match other.strip_prefix("lines ") {
+            Some(arg) => set_lines(shared, arg),
+            None => println!("unknown command {other:?}; {HELP}"),
+        },
     }
+}
+
+fn lines_text(lines: LineMap) -> String {
+    let pairs: Vec<String> =
+        (1..=4).filter_map(|n| KvmInput::new(n)).map(|i| format!("input {i} K{}", lines.line(i))).collect();
+    format!("lines {lines}: {}", pairs.join(", "))
+}
+
+/// The press map, for a switch wired in another order: four digits, input 1's line first, or `default`.
+fn set_lines(shared: &Shared, arg: &str) {
+    let lines = match arg.trim() {
+        "default" => None,
+        digits => match LineMap::parse(digits) {
+            Some(l) => Some(l),
+            None => {
+                println!("lines: four digits naming K1-K4 once each, input 1's line first, e.g. 4321");
+                return;
+            }
+        },
+    };
+    if let Err(e) = shared.store.set_lines(lines) {
+        println!("storing the lines: {e}");
+        return;
+    }
+    let lines = lines.unwrap_or_default();
+    *shared.lines.lock().unwrap() = lines;
+    log::warn!(target: "kvm", "press map set on the console: {}", lines_text(lines));
 }
 
 fn status(shared: &Shared) {
@@ -89,7 +122,13 @@ fn status(shared: &Shared) {
         if shared.link_up.load(Ordering::Relaxed) { "up" } else { "down" },
         target.as_deref().unwrap_or("no target")
     );
-    println!("kvm {:?}, setup {:?}, logs waiting {}", *shared.jp1.lock().unwrap(), step(shared), logger::waiting());
+    println!(
+        "kvm {:?}, lines {}, setup {:?}, logs waiting {}",
+        *shared.jp1.lock().unwrap(),
+        *shared.lines.lock().unwrap(),
+        step(shared),
+        logger::waiting()
+    );
 }
 
 fn step(shared: &Shared) -> String {

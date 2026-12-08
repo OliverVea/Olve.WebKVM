@@ -3,7 +3,7 @@
 //! The message types are generated from the contract's JSON Schema at build time (`build.rs`). Everything else
 //! here is plain logic with an injected clock and injected random bytes, so `cargo test` runs it on the build
 //! machine: the setup crypto, the `JP1` decoder, the serial line cutter, the reconnect backoff, the setup network's
-//! DNS, the reset-pattern and crash counters, the link session and the firmware receiver.
+//! DNS, the reset-pattern and crash counters, the press map, the link session and the firmware receiver.
 //! Design: docs/design/device-link.md.
 
 use serde::{Deserialize, Deserializer, Serialize};
@@ -21,6 +21,7 @@ pub mod jp1;
 pub mod link;
 pub mod ota;
 pub mod pattern;
+pub mod press;
 pub mod ring;
 pub mod serial;
 pub mod setup;
