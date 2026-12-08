@@ -80,7 +80,9 @@ pub fn start(
     Ok(())
 }
 
+/// A send can wait up to 5 s on a stalled socket, and some actions send several: each one feeds the watchdog.
 fn send(socket: &Socket, msg: &DeviceMessage) {
+    sys::feed_watchdog();
     if let Err(e) = socket.client.send_text(&to_text(msg)) {
         log::warn!(target: "link", "{e}");
     }
