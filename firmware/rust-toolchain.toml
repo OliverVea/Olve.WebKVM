@@ -1,0 +1,6 @@
+# One pin for both crates. Newer nightlies can't build std for ESP-IDF yet (rust-lang/rust#164555,
+# the esp-idf-template's pin).
+[toolchain]
+channel = "nightly-2026-10-19"
+components = ["rust-src", "rustfmt"]
+profile = "minimal"
