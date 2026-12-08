@@ -344,7 +344,7 @@ impl Link {
                 Action::ResetToSetup => {
                     sys::sleep_ms(300);
                     socket.client.close();
-                    crate::reset_to_setup(&self.shared, "WebKVM asked for it");
+                    crate::reset_to_setup(&self.shared.store, "WebKVM asked for it");
                 }
                 Action::Restart => {
                     log::warn!(target: "link", "restarting: WebKVM asked for it");

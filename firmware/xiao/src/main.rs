@@ -76,9 +76,9 @@ pub struct Shared {
 }
 
 /// Forgets the provisioning and restarts into setup.
-pub fn reset_to_setup(shared: &Shared, why: &str) -> ! {
+pub fn reset_to_setup(store: &Store, why: &str) -> ! {
     log::warn!(target: "webkvm", "resetting to setup: {why}");
-    if let Err(e) = shared.store.wipe_provisioning() {
+    if let Err(e) = store.wipe_provisioning() {
         log::error!(target: "webkvm", "wiping the provisioning: {e}");
     }
     sys::sleep_ms(200);
@@ -112,8 +112,13 @@ fn run() -> anyhow::Result<()> {
     let running = ota::running();
     let nvs = EspDefaultNvsPartition::take()?;
     let store = Store::new(nvs)?;
-    let (guard, actions) = BootGuard::start(reason, store.counters());
+    let (mut guard, actions) = BootGuard::start(reason, store.counters());
     store_guard_actions(&store, actions);
+    // A short power-up counts at about 0.5 s, before Wi-Fi's slower start.
+    sys::sleep_ms(boot::COUNT_AFTER_MS.saturating_sub(sys::uptime_ms()) as u64);
+    if store_guard_actions(&store, guard.tick(sys::uptime_ms())) {
+        reset_to_setup(&store, "five short power-ups in a row");
+    }
     let safe_mode = guard.safe_mode();
     let info = DeviceInfo {
         firmware: FIRMWARE.to_string(),
@@ -196,13 +201,13 @@ fn watch(shared: Arc<Shared>, mut guard: BootGuard, mut portal: Option<portal::P
         sys::feed_watchdog();
         let now = sys::uptime_ms();
         if store_guard_actions(&shared.store, guard.tick(now)) {
-            reset_to_setup(&shared, "five short power-ups in a row");
+            reset_to_setup(&shared.store, "five short power-ups in a row");
         }
 
         if sys::gpio::high(hw::BOOT_BUTTON) {
             boot_down_since = None;
         } else if elapsed(now, *boot_down_since.get_or_insert(now)) >= BOOT_HOLD_MS {
-            reset_to_setup(&shared, "BOOT held for 10 s");
+            reset_to_setup(&shared.store, "BOOT held for 10 s");
         }
 
         if let Ok(mut wifi) = shared.wifi.try_lock() {

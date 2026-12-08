@@ -47,7 +47,7 @@ fn run(shared: &Shared, cmd: &str) {
             logger::set_console_level(Level::Info);
             println!("console log: info");
         }
-        "reset-setup" => crate::reset_to_setup(shared, "typed on the console"),
+        "reset-setup" => crate::reset_to_setup(&shared.store, "typed on the console"),
         "restart" => {
             log::warn!("restarting: typed on the console");
             sys::restart();
