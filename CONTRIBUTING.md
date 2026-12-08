@@ -26,7 +26,7 @@ src/
 docs/design/                            Architecture and roadmap
 docs/STANDARDS.md                       MUST/SHOULD rules for API behaviour, code and tests
 tools/check.sh                          The checks; the pipeline's test step runs --full
-tools/api-image.sh                      The API tests against the Docker image (the AOT check)
+tools/api-image.sh                      The API tests against the Docker image, or --native the AOT binary (the AOT check)
 tools/version.cs                        CalVer versions
 tools/template-parity.ts                What the olve-api template has that this repo lacks (Template parity)
 .template.json                          The template version this repo synced with, and its opt-outs
@@ -252,15 +252,25 @@ after them (in the AOT binary, a message type without its serializer would end i
 device contract's golden examples (`src/spec/device/examples/`) against its JSON Schema and its C# records,
 and check the setup key exchange against `setup-vector.json`.
 
+**The ESPHome driver against a fake XIAO.** `FakeXiao` is a XIAO's ESPHome web server on a real socket (127.0.0.1,
+a free port): Basic auth with test credentials, `GET /events` in the firmware's framing, and the input buttons.
+`EspHomeTests` add a switch at its address and follow it through the API: its state over the event stream, a press,
+and refused credentials. They need the service on the ESPHome driver with the fake's credentials
+(`EspHomeTarget`): in process (`ApiFactory(espHome: true)`), or the server `API_ESPHOME_BASE_URL` names, which must
+reach the test's 127.0.0.1 (`tools/api-image.sh` starts one); without either they skip. Never point it at a
+deployment: its driver would send the real XIAOs' credentials to the fake.
+
 ```bash
 API_BASE_URL=https://… dotnet test --project src/backend/Olve.WebKVM.ApiTests
-tools/api-image.sh       # against the real Docker image (needs Docker)
+tools/api-image.sh           # against the real Docker image (needs Docker)
+tools/api-image.sh --native  # against the AOT binary, published here (needs clang and zlib1g-dev; the pipeline's image-test)
 ```
 
 In-process tests run JIT, so they can't catch what only breaks in the AOT binary (a missing
 `[JsonSerializable]`, reflection); run `tools/api-image.sh` when you touch serialization. To add a
 dependency (e.g. PostgreSQL), give the in-process host its connection string in
-`ApiFactory.ConfigureWebHost` and pass the same setting as an env var in `tools/api-image.sh`.
+`ApiFactory.ConfigureWebHost` and pass the same setting as an env var in `tools/api-image.sh`. The script starts the app
+twice, on the InMemory driver and on the ESPHome driver (for `EspHomeTests`), each on 127.0.0.1 at a free port.
 
 ## Deploy
 

@@ -46,7 +46,7 @@ dotnet run --project src/backend/Olve.WebKVM      # Run on localhost:5000
 cd src/frontend && bun run dev                          # The SPA on Vite, proxying /api to localhost:5000
 cd src/spec && bun run build                            # The contract alone → artifacts/
 tools/check.sh [--full|--fix|--changed]                 # What the pipeline checks; --fix formats first
-tools/api-image.sh                                      # API tests against the Docker image (the AOT check)
+tools/api-image.sh [--native]                           # API tests against the Docker image, or the AOT binary (the AOT check)
 ```
 
 A `PreToolUse` hook runs `tools/check.sh --hook` before every `git push`: the checks for what changed

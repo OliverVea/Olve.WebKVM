@@ -10,13 +10,14 @@ namespace Olve.WebKVM.ApiTests;
 ///   <item>default: in-process (<see cref="ApiFactory"/>); what <c>dotnet test</c> and the pipeline's
 ///   <c>check</c> step run.</item>
 ///   <item>base-URL mode: when <c>API_BASE_URL</c> is set, any running server (a local
-///   <c>dotnet run</c>, the Docker image via <c>tools/api-image.sh</c>, live beta via
+///   <c>dotnet run</c>, the Docker image or the AOT binary via <c>tools/api-image.sh</c>, live beta via
 ///   <c>beta-test</c>). Authenticated tests use <c>API_TOKEN</c> as the bearer token when set (beta:
 ///   its machine token), else mint one with the server's <c>API_SIGNING_KEY</c>,
 ///   <c>API_ISSUER</c> and <c>API_AUDIENCE</c>; with neither, tests that need a token are skipped.</item>
 /// </list>
+/// <see cref="EspHomeTarget"/> is the same with the service on the ESPHome driver.
 /// </summary>
-public sealed class ApiTarget : IAsyncInitializer, IAsyncDisposable
+public class ApiTarget : IAsyncInitializer, IAsyncDisposable
 {
     public const string BaseUrlVariable = "API_BASE_URL";
     public const string SigningKeyVariable = "API_SIGNING_KEY";
@@ -25,6 +26,7 @@ public sealed class ApiTarget : IAsyncInitializer, IAsyncDisposable
     public const string TokenVariable = "API_TOKEN";
     public const string MayPressVariable = "API_MAY_PRESS";
     public const string FakeDevicesVariable = "API_FAKE_DEVICES";
+    public const string EspHomeBaseUrlVariable = "API_ESPHOME_BASE_URL";
 
     /// <summary>The device link's subprotocol.</summary>
     public const string DeviceSubProtocol = "webkvm-device.1";
@@ -32,13 +34,30 @@ public sealed class ApiTarget : IAsyncInitializer, IAsyncDisposable
     /// <summary>The key prefix of the switches the tests create (<see cref="TestSwitch"/>) and delete again.</summary>
     public const string TestSwitchKeyPrefix = "apitest-";
 
-    private readonly Uri? _baseUrl = Environment.GetEnvironmentVariable(BaseUrlVariable) is { Length: > 0 } url ? new Uri(url) : null;
+    private readonly bool _espHome;
+    private readonly Uri? _baseUrl;
     private readonly string? _token = Environment.GetEnvironmentVariable(BaseUrlVariable) is { Length: > 0 }
         && Environment.GetEnvironmentVariable(TokenVariable) is { Length: > 0 } token ? token : null;
     private readonly Lock _clients = new();
     private ApiFactory? _factory;
 
-    public bool IsInProcess => _baseUrl is null;
+    public ApiTarget()
+        : this(espHome: false)
+    {
+    }
+
+    /// <param name="espHome">The service on the ESPHome driver: in process, or at <c>API_ESPHOME_BASE_URL</c>.</param>
+    protected ApiTarget(bool espHome)
+    {
+        _espHome = espHome;
+        var variable = espHome ? EspHomeBaseUrlVariable : BaseUrlVariable;
+        _baseUrl = Environment.GetEnvironmentVariable(variable) is { Length: > 0 } url ? new Uri(url) : null;
+    }
+
+    public bool IsInProcess { get; } = Environment.GetEnvironmentVariable(BaseUrlVariable) is not { Length: > 0 };
+
+    /// <summary>Whether there is a server to test: in process, or at the base URL.</summary>
+    public bool IsAvailable => IsInProcess || _baseUrl is not null;
 
     /// <summary>
     /// Whether tests may press the switches they created: in process, or when the target opts in with
@@ -61,9 +80,14 @@ public sealed class ApiTarget : IAsyncInitializer, IAsyncDisposable
     {
         if (IsInProcess)
         {
-            _factory = new ApiFactory();
+            _factory = new ApiFactory(_espHome);
             _ = _factory.Server; // start now, so host failures surface in setup, not in the first test
             return;
+        }
+
+        if (_baseUrl is null)
+        {
+            return; // nothing to test: the tests skip (IsAvailable)
         }
 
         // Fail fast (and clearly) if nothing is listening.

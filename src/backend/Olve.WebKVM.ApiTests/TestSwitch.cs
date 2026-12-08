@@ -18,12 +18,13 @@ public sealed class TestSwitch(HttpClient client, SwitchBody created) : IAsyncDi
     /// <summary>A key no other test uses.</summary>
     public static string NewKey() => ApiTarget.TestSwitchKeyPrefix + Guid.NewGuid().ToString("N")[..12];
 
-    public static object Settings(string key, string name = "API test switch", int inputCount = 4, bool readsState = true) =>
-        new { key, name, inputCount, connection = new { address = $"http://{key}.invalid" }, readsState };
+    public static object Settings(string key, string name = "API test switch", int inputCount = 4, bool readsState = true, Uri? address = null) =>
+        new { key, name, inputCount, connection = new { address = address?.ToString().TrimEnd('/') ?? $"http://{key}.invalid" }, readsState };
 
-    public static async Task<TestSwitch> CreateAsync(HttpClient client, bool readsState = true)
+    /// <summary>A test switch; <paramref name="address"/> only for a XIAO the test runs itself (<see cref="FakeXiao"/>).</summary>
+    public static async Task<TestSwitch> CreateAsync(HttpClient client, bool readsState = true, Uri? address = null)
     {
-        using var response = await client.PostJsonAsync("/api/switches", Settings(NewKey(), readsState: readsState));
+        using var response = await client.PostJsonAsync("/api/switches", Settings(NewKey(), readsState: readsState, address: address));
         if (response.StatusCode != HttpStatusCode.Created)
         {
             throw new InvalidOperationException($"Creating a test switch answered {(int)response.StatusCode}.");

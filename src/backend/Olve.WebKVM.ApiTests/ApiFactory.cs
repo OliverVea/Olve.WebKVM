@@ -6,11 +6,12 @@ using Microsoft.AspNetCore.Mvc.Testing;
 namespace Olve.WebKVM.ApiTests;
 
 /// <summary>
-/// Hosts the API in-process: <see cref="ApiTarget"/>'s default target. Auth uses a symmetric
-/// test signing key plus issuer/audience (the same settings a base-URL target is started with),
-/// so tests mint their own JWTs (<see cref="TestTokens"/>).
+/// Hosts the API in-process: <see cref="ApiTarget"/>'s default target, on the InMemory driver, or with
+/// <paramref name="espHome"/> <see cref="EspHomeTarget"/>'s, on the ESPHome driver with <see cref="FakeXiao"/>'s
+/// credentials. Auth uses a symmetric test signing key plus issuer/audience (the same settings a base-URL target is
+/// started with), so tests mint their own JWTs (<see cref="TestTokens"/>).
 /// </summary>
-public sealed class ApiFactory : WebApplicationFactory<Program>
+public sealed class ApiFactory(bool espHome = false) : WebApplicationFactory<Program>
 {
     public static readonly TestTokens Tokens = new(
         SigningKey: "api-test-signing-key-that-is-long-enough-for-hs256",
@@ -37,8 +38,14 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("Auth:Authority", Tokens.Issuer);
         builder.UseSetting("Auth:Audience", Tokens.Audience);
 
-        // No hardware: the tests create the switches they press (TestSwitch).
-        builder.UseSetting("Kvm:Driver", "InMemory");
+        // No hardware: the tests create the switches they press (TestSwitch), on fake XIAOs with the ESPHome driver.
+        builder.UseSetting("Kvm:Driver", espHome ? "EspHome" : "InMemory");
+        if (espHome)
+        {
+            builder.UseSetting("Kvm:EspHome:Username", FakeXiao.Username);
+            builder.UseSetting("Kvm:EspHome:Password", FakeXiao.Password);
+        }
+
         builder.UseSetting("Devices:FirmwareDirectory", ShipFirmware());
     }
 
