@@ -10,7 +10,7 @@ use crate::{logger, sys, wifi, Shared};
 const HELP: &str = "commands: status, log debug, log info, reset-setup, restart, help";
 
 pub fn start(shared: Arc<Shared>) -> anyhow::Result<()> {
-    std::thread::Builder::new().name("console".into()).stack_size(4096).spawn(move || {
+    std::thread::Builder::new().name("console".into()).stack_size(8 * 1024).spawn(move || {
         let mut line = Vec::new();
         let mut byte = [0u8; 1];
         loop {

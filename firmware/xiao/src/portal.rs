@@ -121,7 +121,7 @@ pub fn start(shared: Arc<Shared>) -> anyhow::Result<Portal> {
 /// Answers every A query from the setup network with 192.168.4.1.
 fn start_dns() -> anyhow::Result<()> {
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 53))?;
-    std::thread::Builder::new().name("dns".into()).stack_size(4096).spawn(move || {
+    std::thread::Builder::new().name("dns".into()).stack_size(6 * 1024).spawn(move || {
         let mut buf = [0u8; 512];
         loop {
             let Ok((n, from)) = socket.recv_from(&mut buf) else {
@@ -143,7 +143,7 @@ fn start_dns() -> anyhow::Result<()> {
 /// One setup attempt at a time: join the network, then point the link at WebKVM with the setup code.
 fn start_worker(shared: Arc<Shared>) -> anyhow::Result<SyncSender<SetupForm>> {
     let (tx, rx) = sync_channel::<SetupForm>(1);
-    std::thread::Builder::new().name("setup".into()).stack_size(6 * 1024).spawn(move || {
+    std::thread::Builder::new().name("setup".into()).stack_size(8 * 1024).spawn(move || {
         while let Ok(form) = rx.recv() {
             join_and_connect(&shared, form);
         }
