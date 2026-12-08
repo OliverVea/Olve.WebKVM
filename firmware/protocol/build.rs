@@ -9,9 +9,13 @@
 //!   4. the union variants inlined into the `oneOf`, so typify makes internally tagged enums;
 //!   5. an `anyOf` of single-string enums merged into one enum (`OtaSlot.slot`).
 //! `CloseCode` is a numeric enum without names in the schema; it is written by hand in `lib.rs` and checked against
-//! the schema by a test.
+//! the schema by a test. typify checks string patterns with the `regress` regex engine; the generated checks are
+//! routed to `src/pattern.rs` instead, and a pattern that module can't check fails the build.
 
 use std::{env, fs, path::PathBuf};
+
+#[path = "src/pattern.rs"]
+mod pattern;
 
 use serde_json::{Map, Value};
 
@@ -46,14 +50,38 @@ fn main() {
     space.add_root_schema(root).expect("typify refused the normalised schema");
     let tokens = space.to_stream().expect("typify could not render the types");
     let file = syn::parse2::<syn::File>(tokens).expect("typify's output is not Rust");
-    fs::write(out.join("messages.rs"), prettyplease::unparse(&file)).unwrap();
+    fs::write(out.join("messages.rs"), without_regress(&prettyplease::unparse(&file))).unwrap();
+}
+
+/// Replaces each of typify's `regress` pattern checks with a call to `crate::pattern::matches`.
+fn without_regress(code: &str) -> String {
+    const START: &str = "static PATTERN:";
+    const PATTERN: &str = "::regress::Regex::with_flags(";
+    const CHECK: &str = "if PATTERN.find(value).is_none() {";
+    let mut out = String::with_capacity(code.len());
+    let mut rest = code;
+    while let Some(start) = rest.find(START) {
+        let tail = &rest[start..];
+        let at = tail.find(PATTERN).expect("a typify pattern check without regress::Regex::with_flags") + PATTERN.len();
+        let literal = tail[at..].trim_start().strip_prefix('"').expect("a typify pattern that isn't a string literal");
+        let pattern = &literal[..literal.find('"').expect("an unterminated pattern literal")];
+        assert!(
+            pattern::parse(pattern).is_some(),
+            "\n\nThe contract has the pattern {pattern:?}, which src/pattern.rs can't check. Extend it, or bring back \
+             the regress dependency if the flash allows.\n\n"
+        );
+        let check = tail.find(CHECK).expect("a typify pattern check of an unexpected shape");
+        out.push_str(&rest[..start]);
+        out.push_str(&format!("if !crate::pattern::matches({pattern:?}, value) {{"));
+        rest = &tail[check + CHECK.len()..];
+    }
+    out.push_str(rest);
+    assert!(!out.contains("regress"), "typify's output still uses regress in a shape build.rs doesn't rewrite");
+    out
 }
 
 fn normalise(bundle: &Value) -> Value {
-    let defs = bundle
-        .get("$defs")
-        .and_then(Value::as_object)
-        .expect("device-link.json has no $defs");
+    let defs = bundle.get("$defs").and_then(Value::as_object).expect("device-link.json has no $defs");
 
     let mut definitions = Map::new();
     for (name, def) in defs {

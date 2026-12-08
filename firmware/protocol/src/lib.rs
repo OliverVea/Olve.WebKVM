@@ -18,6 +18,7 @@ pub mod crypto;
 pub mod jp1;
 pub mod link;
 pub mod ota;
+pub mod pattern;
 pub mod ring;
 pub mod serial;
 pub mod setup;

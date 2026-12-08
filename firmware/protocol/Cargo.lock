@@ -1291,7 +1291,6 @@ dependencies = [
  "hkdf",
  "p256",
  "prettyplease",
- "regress",
  "schemars",
  "serde",
  "serde_json",
