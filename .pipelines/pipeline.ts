@@ -40,6 +40,7 @@ const build = steps.imageBuild({
   repository: IMAGE.repository,
   push: true,
   registryMap: IMAGE.registryMap,
+  versionArg: 'VERSION',
   timeoutSeconds: 1200,
 });
 

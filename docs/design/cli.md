@@ -168,8 +168,10 @@ As `reg` does it (not `pl`'s GitHub releases):
 
 - The Dockerfile gains a `cli` stage that compiles `wkvm-linux-x64`, `wkvm-linux-arm64`, `wkvm-darwin-arm64`,
   `wkvm-darwin-x64` and `wkvm-win-x64.exe` into the image's `cli/`. Every deploy therefore serves the `wkvm` that
-  matches its API. The version stamp is `WKVM_VERSION`, and it reads `image` while the image build has no version
-  input, as `reg`'s does.
+  matches its API. The version stamp is `WKVM_VERSION`: the pipeline run's version, which the build step passes
+  as the image's `VERSION` arg (`versionArg`). The server is published with the same `-p:Version`, so
+  `wkvm --version` and the server (its startup log and telemetry) name the same run. A local image build reads
+  `image`.
 - Install from the instance:
   - Windows: `irm https://kvm-private.ovea.pro/install.ps1 | iex` installs to
     `%LOCALAPPDATA%\Programs\wkvm\wkvm.exe` (`WKVM_INSTALL_DIR` overrides) and adds it to the user PATH.

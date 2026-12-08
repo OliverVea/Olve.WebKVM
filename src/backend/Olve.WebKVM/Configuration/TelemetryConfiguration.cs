@@ -38,7 +38,7 @@ public static class TelemetryConfiguration
         }
 
         builder.Services.AddOpenTelemetry()
-            .ConfigureResource(resource => resource.AddService(serviceName))
+            .ConfigureResource(resource => resource.AddService(serviceName, serviceVersion: AppVersion.Current))
             .WithTracing(tracing => tracing
                 .AddAspNetCoreInstrumentation()
                 .AddOtlpExporter(o => ConfigureOtlp(o, "/v1/traces")))
