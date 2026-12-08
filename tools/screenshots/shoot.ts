@@ -1,4 +1,4 @@
-// Screenshots of the SPA for Olve.Regression: each view in views.ts on a desktop and a phone, light and dark, as
+// Screenshots of the SPA: each view in views.ts on a desktop and a phone, light and dark, as
 // <view>.<viewport>.<theme>.png. The built SPA is served here and its API and sign-in are faked (api.ts), at a fixed
 // time, with no service worker and no animation, so the pixels depend only on the build and the browser.
 //

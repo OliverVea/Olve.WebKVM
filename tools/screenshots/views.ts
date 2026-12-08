@@ -2,8 +2,7 @@ import type { Page } from 'playwright-core';
 
 /**
  * One screen of the SPA to shoot. Each is taken on a desktop and a phone, light and dark, as
- * `<name>.<viewport>.<theme>.png`: Olve.Regression keys its baselines on that name, so renaming a view starts a new
- * baseline.
+ * `<name>.<viewport>.<theme>.png`.
  */
 export interface View {
   name: string;

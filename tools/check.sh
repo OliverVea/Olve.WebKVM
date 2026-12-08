@@ -70,7 +70,7 @@ fi
 # DELETE-WITH-THE-FRONTEND: this step and the next.
 if has screenshots; then
   step "screenshots"
-  # The harness only; the pipeline's screenshots step shoots (tools/screenshots.sh).
+  # The harness only; tools/screenshots.sh shoots.
   (cd .pipelines && pipeline_deps && bunx prettier --check ../tools/screenshots/*.ts)
   (cd tools/screenshots && deps && bun run typecheck)
 fi

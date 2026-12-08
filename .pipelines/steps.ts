@@ -14,7 +14,6 @@ import {
   DOTNET_ENV,
   DOTNET_SDK_IMAGE,
   installBun,
-  PLAYWRIGHT_IMAGE,
   RUST_IMAGE,
 } from './lib/toolchain';
 import * as M from './models';
@@ -61,29 +60,6 @@ export const imageTest = implement(
       env: DOTNET_ENV,
     });
     ctx.log('API tests passed against the AOT binary');
-  },
-);
-
-// For visual-review. The SPA is shot against a fake API, so the pixels depend only on this commit and the image.
-export const screenshots = implement(
-  step({
-    name: 'screenshots',
-    description:
-      "Shoots the SPA's views (tools/screenshots/views.ts) on a desktop and a phone, light and dark, with a fake API (`tools/screenshots.sh`), for visual-review.",
-    image: PLAYWRIGHT_IMAGE,
-    input: { source: Source },
-    output: M.Screenshots,
-    timeoutSeconds: 900,
-  }),
-  async ({ source }, ctx) => {
-    const tree = await ctx.files.fetch(source.tree);
-    await installBun(ctx);
-    const out = `${ctx.tmpDir}/screenshots`;
-    await ctx.exec(['bash', 'tools/screenshots.sh', out], { cwd: tree });
-    return {
-      platform: 'chromium',
-      files: await ctx.output.dir(out, { name: 'screenshots' }),
-    };
   },
 );
 
