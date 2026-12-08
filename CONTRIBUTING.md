@@ -233,6 +233,26 @@ tests in `src/frontend/src/pwa/`.
 
 ## Tests
 
+Where each test runs in the pipeline (Deploy), and how long it took in `pl dev run --docker` with the images pulled:
+
+| Stage | Step | What runs | Time | Needs |
+|---|---|---|---|---|
+| 2 | `test` | `tools/check.sh --full`: the contract, formatting, lint, the build, the unit tests, the API tests in process, the frontend's tests | 45 s | |
+| 2 | `image-test` | `tools/api-image.sh --native`: the API tests against the AOT binary, on the InMemory driver (presses, fake devices) and the ESPHome driver (fake XIAOs) | 1.5 min | |
+| 2 | `firmware-test` | `tools/firmware-test.sh`: the firmware's host tests | 45 s | `firmware/` in the tree, else skipped |
+| 2 | `screenshots` | `tools/screenshots.sh`: the SPA's views on a desktop and a phone, light and dark, against a fake API | 20 s | |
+| 4 | `beta-test` | The API tests against beta's in-cluster Service (fake devices, no presses), beta's Dex discovery, the SPA | 30 s | `BETA_TOKEN` |
+| 4 | `visual-review` | The screenshots to Olve.Regression, then the owner's verdict | seconds when nothing changed | `REG_TOKEN` |
+| 6 | `prod-test` | Read-only smoke test of prod | 2 s | |
+
+A pull request's `ci` runs stage 2 without `build`. Where a new test goes:
+
+- **An endpoint:** an API test (`Olve.WebKVM.ApiTests`). It runs in `test`, `image-test` and `beta-test`, so it uses
+  only what it creates and presses only behind `MayPress` (below).
+- **A device message:** `FakeDevice` sends it, a `DeviceLinkTests` test checks what the API makes of it.
+- **A page or state of the SPA:** a view in `tools/screenshots/views.ts` and the answers it needs (Screenshots).
+- **Firmware logic:** a test in `firmware/protocol` (Firmware).
+
 `dotnet test` runs the unit tests and the API tests in-process (`dotnet test -p:RunApiTests=false` for
 unit tests only). The API tests (`ApiTarget`) run against any server when `API_BASE_URL` is set:
 authenticated tests send `API_TOKEN`, or mint one from `API_SIGNING_KEY`, `API_ISSUER` and
