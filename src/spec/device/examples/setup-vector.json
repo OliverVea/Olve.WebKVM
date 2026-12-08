@@ -1,0 +1,33 @@
+{
+  "about": "The setup key exchange with fixed test values (docs/design/device-link.md, 'The confirmation code comes from the key exchange'). Byte strings are lowercase hex here; on the wire they are base64url without padding, as in the setup-commit, setup-key, setup-reveal and credential examples, which use these values.",
+  "devicePrivateKey": "1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d",
+  "servicePrivateKey": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+  "devicePublicKey": "04b64f7fba5c0ee435a5fb4b79b1d9d4ed4e16a9b9a4d94db1417add273d7518a976cd3563d377060c4eeaba08bcd5a38eee894fa5ce36b7df2a8b5bc3f4679016",
+  "servicePublicKey": "04ae2f585e24b77570e31c91082e3c73f4035f1fe4b297444b1a1b94699668e90f3622840fa69e725d3a2be6168a6779ae834b3cf92f866370f0753060418801ad",
+  "deviceNonce": "101112131415161718191a1b1c1d1e1f",
+  "serviceNonce": "202122232425262728292a2b2c2d2e2f",
+  "commitment": {
+    "formula": "SHA-256(servicePublicKey || serviceNonce)",
+    "value": "f38811f58acaf73540b98ba5945049e896c8c55e2a59708973b340bb6d16c68e"
+  },
+  "sharedSecret": {
+    "formula": "ECDH P-256: the x-coordinate, 32 bytes",
+    "value": "0184ab3223564b88024cc7206cf0153f2c82c9060786fa31f28beb04e78d6bd3"
+  },
+  "confirmationCode": {
+    "formula": "BE32(SHA-256('webkvm-setup-v1' || devicePublicKey || servicePublicKey || deviceNonce || serviceNonce)[0..4]) mod 1000000, as 6 digits with leading zeros",
+    "value": "896724"
+  },
+  "sealingKey": {
+    "formula": "HKDF-SHA256(ikm = sharedSecret, salt = deviceNonce || serviceNonce, info = 'webkvm-credential-v1', length 32)",
+    "value": "0d9c3523dee6a5eb3022b394b90670a67499479609c8de8f62e68b1ac9074210"
+  },
+  "deviceId": "6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5",
+  "credential": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+  "credentialHeader": "Device QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+  "gcmNonce": "606162636465666768696a6b",
+  "sealed": {
+    "formula": "gcmNonce (12) || AES-256-GCM(key = sealingKey, associated data = deviceId as UTF-8, plaintext = credential) ciphertext || tag (16)",
+    "value": "606162636465666768696a6bb67b876bb567f7582ad0f02422c94c365b86408cb263d6a51f9933496aa825f6a042cb6b0f010bfff159509c2f54a3ce"
+  }
+}

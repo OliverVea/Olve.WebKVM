@@ -1,0 +1,7 @@
+{
+  "type": "welcome",
+  "id": 1,
+  "replyTo": 1,
+  "protocol": 1,
+  "setup": true
+}

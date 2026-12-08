@@ -84,7 +84,7 @@ model IssuedDeviceSetup {
   /** One-time, 8 characters (Crockford base32), shown as `XXXX-XXXX`; it expires with the setup. */
   setupCode: string;
 
-  /** What the device's setup page asks for as WebKVM's address: the host of the public device link. */
+  /** What the device's setup page asks for as WebKVM's address: the device link's host on the home LAN. */
   linkHost: string;
 }
 

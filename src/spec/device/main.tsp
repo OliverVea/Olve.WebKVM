@@ -10,9 +10,13 @@ using JsonSchema;
 /**
  * One WebSocket per device, opened by the device: `GET /device/link` upgraded with the subprotocol
  * `webkvm-device.1`, which names this contract's version. The upgrade carries the device's credential,
- * `Authorization: Device <credential>`, or while it is being set up the one-time setup code,
- * `Authorization: Setup <setup code>`; without either, or with one the service doesn't accept, the upgrade
- * answers 401 and no socket opens.
+ * `Authorization: Device <credential>` (the 32 bytes the device got in `credential`, as base64url without
+ * padding), or while it is being set up the one-time setup code, `Authorization: Setup <setup code>` (as the owner
+ * typed it, `XXXX-XXXX`; the service ignores case and the dash). Without either, or with one the service doesn't
+ * accept, the upgrade answers 401 and no socket opens.
+ *
+ * Golden examples of every message, and the setup key exchange worked through with fixed values, are in
+ * `src/spec/device/examples/`.
  *
  * Every text frame is one JSON message: a `DeviceMessage` from the device, a `ServiceMessage` from the service,
  * told apart by `type`. Each side numbers the messages it sends 1, 2, 3 … per connection (`id`); an answer names
@@ -297,8 +301,8 @@ model Restart {
 }
 
 /**
- * Setup only, right after `welcome`: a commitment to the service's half of the key exchange, SHA-256 of its
- * public key and nonce, so it can't pick them after seeing the device's.
+ * Setup only, right after `welcome`: a commitment to the service's half of the key exchange, so it can't pick
+ * them after seeing the device's: SHA-256 of its public key (65 bytes) followed by its nonce (16 bytes).
  */
 model SetupCommit {
   type: "setup-commit";
@@ -307,8 +311,15 @@ model SetupCommit {
 }
 
 /**
- * Setup only, answering `setup-key`: the service's public key and nonce. Both sides now derive the 6-digit
- * confirmation code; the device shows it on its setup page and the owner types it into WebKVM.
+ * Setup only, answering `setup-key`: the service's public key and nonce. The device checks them against the
+ * `setup-commit` and closes the socket if they don't match. Both sides now derive, from the device's key `Pd` and
+ * nonce `Nd` and the service's `Ps` and `Ns` (raw bytes):
+ *
+ * - the 6-digit confirmation code: the first 4 bytes of SHA-256(`webkvm-setup-v1` ‖ Pd ‖ Ps ‖ Nd ‖ Ns) as a
+ *   big-endian unsigned number, mod 1 000 000, written with leading zeros; the device shows it on its setup page
+ *   and the owner types it into WebKVM;
+ * - the sealing key for `credential`: HKDF-SHA256 with the P-256 ECDH shared secret (its x-coordinate, 32 bytes)
+ *   as input, Nd ‖ Ns as salt and `webkvm-credential-v1` as info, 32 bytes long.
  */
 model SetupReveal {
   type: "setup-reveal";
@@ -333,7 +344,10 @@ model Credential {
   id: MessageId;
   deviceId: string;
 
-  /** 12-byte nonce, ciphertext and tag. */
+  /**
+   * A 12-byte nonce, then the AES-256-GCM ciphertext of the 32-byte credential under the sealing key, with
+   * `deviceId` (UTF-8) as associated data, then the 16-byte tag.
+   */
   sealed: Base64Url;
 }
 

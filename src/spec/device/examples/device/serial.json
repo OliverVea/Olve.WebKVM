@@ -1,0 +1,16 @@
+{
+  "type": "serial",
+  "id": 3,
+  "bootId": "3fa9",
+  "replay": false,
+  "lines": [
+    {
+      "seq": 41,
+      "text": "Routing Change Port1"
+    },
+    {
+      "seq": 42,
+      "text": "EDID read \\x00\\xff\\xff\\xff\\xff\\xff\\xff\\x00"
+    }
+  ]
+}

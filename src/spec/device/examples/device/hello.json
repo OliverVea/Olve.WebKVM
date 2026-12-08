@@ -1,0 +1,15 @@
+{
+  "type": "hello",
+  "id": 1,
+  "protocol": 1,
+  "firmware": "0.1.0",
+  "chip": "esp32c3",
+  "bootId": "3fa9",
+  "resetReason": "powerOn",
+  "uptimeSeconds": 4,
+  "ota": {
+    "slot": "ota_1",
+    "pendingVerify": false
+  },
+  "safeMode": false
+}

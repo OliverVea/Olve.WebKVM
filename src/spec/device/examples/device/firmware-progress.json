@@ -1,0 +1,7 @@
+{
+  "type": "firmware-progress",
+  "id": 9,
+  "replyTo": 9,
+  "phase": "receiving",
+  "receivedBytes": 65536
+}

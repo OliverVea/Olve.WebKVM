@@ -1,0 +1,8 @@
+{
+  "type": "health",
+  "id": 8,
+  "rssi": -58,
+  "freeHeapBytes": 151552,
+  "chipTemperatureCelsius": 41.5,
+  "uptimeSeconds": 3600
+}

@@ -1,0 +1,18 @@
+{
+  "type": "log",
+  "id": 6,
+  "lines": [
+    {
+      "uptimeSeconds": 4,
+      "level": "info",
+      "tag": "link",
+      "text": "connected to the link host"
+    },
+    {
+      "uptimeSeconds": 9,
+      "level": "warn",
+      "tag": "jp1",
+      "text": "SW low for 2.6 s: off"
+    }
+  ]
+}
