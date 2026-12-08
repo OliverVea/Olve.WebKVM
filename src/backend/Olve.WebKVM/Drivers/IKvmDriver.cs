@@ -14,8 +14,10 @@ public interface IKvmDriver
     Task<Result> SetInputAsync(KvmSwitch kvmSwitch, int input, CancellationToken cancellationToken);
 
     /// <summary>
-    /// The switch's current state first (<see cref="KvmStateChanged"/>), then its state changes and serial log lines
-    /// as they happen. Ends when the link to the XIAO drops; <see cref="Switches.SwitchMonitor"/> reconnects.
+    /// The switch's current state first (<see cref="KvmStateChanged"/>), then its state changes and log lines
+    /// (<see cref="KvmLogLine"/>) as they happen. A driver with a link may say <see cref="XiaoConnected"/> first, and a
+    /// XIAO that can't read its switch's state sends none. Ends when the link to the XIAO drops (an exception says
+    /// why); <see cref="Switches.SwitchMonitor"/> reconnects, so a driver never retries by itself.
     /// </summary>
     IAsyncEnumerable<DriverEvent> StreamEventsAsync(KvmSwitch kvmSwitch, CancellationToken cancellationToken);
 }

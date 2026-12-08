@@ -11,7 +11,7 @@ src/
 │   │   ├── Configuration/              Host, logging, auth, telemetry, API wiring, the error writer
 │   │   ├── Switches/                   The configured switches (Kvm:Switches), their observed state (SwitchMonitor) and endpoints
 │   │   ├── Requests/                   Switch requests: accepted (202), pressed one at a time per switch, in memory
-│   │   ├── Drivers/                    IKvmDriver, the XIAO link: in-memory, and the ESPHome stub
+│   │   ├── Drivers/                    IKvmDriver, the XIAO link: in-memory, and ESPHome (the XIAOs' web servers)
 │   │   ├── Streaming/                  GET /api/events: the broadcaster and the store-change registration that feeds it
 │   │   ├── Stores/                     EntityStore snapshot persistence
 │   │   └── Health/                     /health
@@ -35,10 +35,15 @@ Needs the .NET 11 SDK and [bun](https://bun.sh) (the contract and the frontend).
 
 ```bash
 dotnet build && dotnet test                             # compiles src/spec/ first (bun)
-dotnet run --project src/backend/Olve.WebKVM      # localhost:5000
+dotnet run --project src/backend/Olve.WebKVM      # localhost:5000, on the InMemory driver (Development)
 cd src/frontend && bun install && bun run dev           # the SPA on Vite, proxying /api
 tools/check.sh [--full|--fix|--changed]                 # what the pipeline checks; --fix formats first
 ```
+
+Against the real XIAOs, run with `--Kvm:Driver EspHome` and their web server credentials in user secrets
+(`dotnet user-secrets set "Kvm:EspHome:Username" …` and `"Kvm:EspHome:Password"`, from
+`src/backend/Olve.WebKVM`): the same pair as the firmware's `web_server` `auth`. Mind what a request
+does there: it presses a real switch's button.
 
 `git config core.hooksPath .githooks` runs `tools/check.sh --hook` before every push; Claude Code runs it
 from the `PreToolUse` hook in `.claude/settings.json`. The hook checks only what changed against the
@@ -68,10 +73,11 @@ Sources, highest first: command-line args (`--Port 9090`), user secrets (`dotnet
 | `OpenTelemetry:Headers` | — | OTLP headers, `k1=v1,k2=v2`, e.g. a backend's API key |
 | `Storage:Mode` | `Ephemeral` | `Ephemeral` (in-memory) or `Persistent` (snapshot to disk) |
 | `Storage:Directory` | `data` | Directory for `Persistent` snapshots |
-| `Kvm:Driver` | `InMemory` | `InMemory` (no hardware) or `EspHome` (the XIAOs' ESPHome web servers; a stub that contacts nothing yet) |
+| `Kvm:Driver` | `EspHome` | `EspHome` (the XIAOs' ESPHome web servers) or `InMemory` (no hardware: `appsettings.Development.json` and the tests). EspHome never falls back: a switch without an address, or no credentials, stops startup |
+| `Kvm:EspHome:Username`, `Kvm:EspHome:Password` | — | The XIAOs' web server Basic auth, one pair for all; user secrets locally, the chart's Secret deployed. Required by `EspHome` |
 | `Kvm:Switches:<key>:Name` | `<key>` | The switch's display name |
 | `Kvm:Switches:<key>:Inputs` | `4` | The switch's input count, 1 to 4 |
-| `Kvm:Switches:<key>:Address` | — | The XIAO's ESPHome web server, e.g. `http://<host>.local`; set per deployment |
+| `Kvm:Switches:<key>:Address` | — | The XIAO's ESPHome web server, e.g. `http://kvm-poc.local`. Required by `EspHome`; `appsettings.json` has the fleet's mDNS names |
 
 **Telemetry.** Deployed, the app writes JSON log lines to stdout and the homelab's node collector ships
 them to OpenObserve; the app holds no telemetry credentials. OTLP export is off by default; the chart's
@@ -86,11 +92,20 @@ restart a switch is `unknown` until its XIAO reports, and no press survives.
 
 **Observed state and live events.** `SwitchMonitor` follows each switch's driver event stream (its current
 state first, then each change) into an in-memory observation store, and marks the switch `unknown` when
-the stream ends, reconnecting after 5 s. `GET /api/switches` and the 503 check read that store; nothing
+the stream ends. It is the one place that reconnects: after 5 s, doubled for each further attempt that brings
+nothing, up to 30 s. `GET /api/switches` and the 503 check read that store; nothing
 reads a XIAO on a request. Handlers never publish events: `ChangeEventRegistration` maps the observation and
 request stores' changes to `switch.state` and `switch-request`, and `ChangeBroadcaster` fans them out to
 `GET /api/events` (ids `<epoch>-<seq>`, no replay, `resync` for a `Last-Event-ID` it can't vouch for, a
 client 256 events behind disconnected). Startup order: the seeder, the registration, then the monitor.
+
+**The ESPHome driver.** One `GET /events` per switch on its XIAO's web server (`web_server` version 3,
+`System.Net.ServerSentEvents`), with Basic auth from `Kvm:EspHome`. The "Active input" text sensor
+(`common/kvm-jp1-state.yaml`: `starting`, `off`, `1` to `4`) is the switch's state; a XIAO without it (firmware
+that doesn't read JP1 yet, e.g. the switch package alone) reports none, so its switch reads `unknown` and a
+request for it answers 503 `xiao-unreachable`. Log lines tagged `kvm` and the "KVM log" serial chunks become
+`KvmLogLine`s, which the monitor ignores for now. A press is `POST /button/Input%20N/press`. A stream that
+sends nothing for 30 s (the XIAO pings every 10 s) ends, and the switch reads `unknown` until it reconnects.
 
 ## The contract
 
@@ -212,6 +227,11 @@ A fresh deploy needs, per namespace:
   secrets must still be set, to anything, since the deploys declare them): that Dex must list
   `clientId` (default `olve-webkvm`) as a public static client with `https://<host>/callback` as a
   redirect URI, and load GitHub groups if `allow.orgs` is set. beta-test then checks discovery at `issuer`.
+- **The XIAOs' credentials.** A Secret `olve-webkvm-esphome` with keys `username` and `password` (the
+  firmware's `web_server` `auth`), which `values.yaml`'s `secrets` maps to `Kvm__EspHome__*`: without it the pod
+  doesn't start. The cluster resolves no mDNS, so where `<host>.local` doesn't resolve, set each switch's
+  address per target (`set: { config.Kvm__Switches__<key>__Address: http://<ip> }`). Beta and prod reach the
+  same XIAOs; neither ever presses one by itself, and the API tests press only `apitest`.
 - **Beta's machine token.** A random `olve-webkvm_<hex>` as the `BETA_TOKEN` secret, and its sha256
   (hex) in the beta target's config: `set: { config.Auth__Tokens__beta-test: <hex> }`. Per instance, never
   in the repo: a generated service would otherwise accept the template's token.

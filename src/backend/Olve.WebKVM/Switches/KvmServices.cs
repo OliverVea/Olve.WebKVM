@@ -38,7 +38,11 @@ public static class KvmServices
 
         if (settings.Driver == KvmDriverKind.EspHome)
         {
-            services.AddSingleton<IKvmDriver, EspHomeKvmDriver>();
+            services.AddSingleton<IKvmDriver>(provider => new EspHomeKvmDriver(
+                settings,
+                EspHomeKvmDriver.CreateHandler(),
+                provider.GetRequiredService<TimeProvider>(),
+                provider.GetRequiredService<ILogger<EspHomeKvmDriver>>()));
         }
         else
         {

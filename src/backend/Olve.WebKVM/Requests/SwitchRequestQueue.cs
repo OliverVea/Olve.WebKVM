@@ -142,7 +142,7 @@ public sealed class SwitchRequestQueue(
         {
             if ((await driver.SetInputAsync(kvmSwitch, input, linked.Token)).TryPickProblems(out var problems))
             {
-                return Unreachable(kvmSwitch, string.Join(" ", problems.Select(p => p.FormattedMessage)));
+                return NotTaken(kvmSwitch, string.Join(" ", problems.Select(p => p.FormattedMessage)));
             }
 
             pressed = true;
@@ -163,6 +163,13 @@ public sealed class SwitchRequestQueue(
                 : Unreachable(kvmSwitch, $"no answer within {ConfirmTimeout.TotalSeconds} s.");
         }
     }
+
+    private static ResultProblem NotTaken(KvmSwitch kvmSwitch, string detail) =>
+        new("The XIAO of switch '{0}' did not take the press: {1}", kvmSwitch.Key, detail)
+        {
+            Tags = ["xiao-unreachable"],
+            IsRetryable = true,
+        };
 
     private static ResultProblem Unreachable(KvmSwitch kvmSwitch, string detail) =>
         new("The XIAO of switch '{0}' did not answer: {1}", kvmSwitch.Key, detail)

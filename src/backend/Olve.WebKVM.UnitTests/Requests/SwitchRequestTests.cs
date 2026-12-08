@@ -219,7 +219,7 @@ public sealed class SwitchRequestTests : IDisposable
         var request = await Get(id);
         await Assert.That(request.Status).IsEqualTo(Contract.SwitchRequestStatus.Failed);
         await Assert.That(request.Problem!.Tags).IsEquivalentTo(["xiao-unreachable"]);
-        await Assert.That(request.Problem.Message).IsEqualTo("The XIAO of switch 'kvm-1' did not answer: no answer");
+        await Assert.That(request.Problem.Message).IsEqualTo("The XIAO of switch 'kvm-1' did not take the press: no answer");
     }
 
     [Test]
