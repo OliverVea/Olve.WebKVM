@@ -31,16 +31,17 @@ model SwitchRequestReceipt {
 
 /**
  * Where a request is. A switch presses one request at a time, and the newest waiting request wins. A
- * request for the input the switch already shows, while none of its requests is `pending` or `pressing`,
- * needs no press: it goes from `pending` straight to `done`, never `pressing`.
+ * request for the input a switch that reports its state already shows, while none of its requests is
+ * `pending` or `pressing`, needs no press: it goes from `pending` straight to `done`, never `pressing`.
  *
  * - `pending`: accepted, waiting for its press.
  * - `pressing`: its press is being sent, or the service is waiting for the switch to report the input.
  * - `done`: the switch reports the input. On `GET /api/events` the `switch.state` showing it always comes
- *   before the request's `done`.
+ *   before the request's `done`. For a switch that doesn't report its state (`readsState` false): its
+ *   XIAO took the press, which can't show that the switch changed.
  * - `superseded`: a newer request for the same switch replaced it before it was pressed.
- * - `failed`: the XIAO did not answer, the switch never confirmed the input, or it was not pressed in
- *   time (a press never fires late); `problem` says which.
+ * - `failed`: the XIAO did not answer, the switch never confirmed the input, it was not pressed in time
+ *   (a press never fires late), or its switch was removed (tagged `switch-removed`); `problem` says which.
  */
 enum SwitchRequestStatus {
   pending,
@@ -53,6 +54,8 @@ enum SwitchRequestStatus {
 /** A request to change a switch's input. Kept in memory for a few minutes after its last change, then 404. */
 model SwitchRequest {
   requestId: SwitchRequestId;
+
+  /** The switch it asks; it may have been removed since. */
   switchId: KvmSwitchId;
   input: int32;
   status: SwitchRequestStatus;

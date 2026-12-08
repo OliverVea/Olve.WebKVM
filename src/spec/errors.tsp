@@ -26,6 +26,13 @@ model NotFound {
   @body problems: Problem[];
 }
 
+/** The request clashes with another resource: a switch key another switch has. */
+@error
+model Conflict {
+  @statusCode status: 409;
+  @body problems: Problem[];
+}
+
 /** A device the request needs can't take it now; the problems' tags say why. */
 @error
 model ServiceUnavailable {

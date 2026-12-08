@@ -22,10 +22,23 @@ model Heartbeat {
   type: "heartbeat";
 }
 
-/** A switch changed, whatever changed it (a request, the front panel, the remote): the full switch. */
+/**
+ * A switch was added or changed, whatever changed it (its configuration, a request, the front panel, the
+ * remote): the full switch.
+ */
 model SwitchStateEvent {
   type: "switch.state";
   ...KvmSwitch;
+}
+
+/**
+ * A switch was removed. Its requests that end `failed` with it are sent before this; nothing more is sent
+ * for its id.
+ */
+model SwitchRemovedEvent {
+  type: "switch.removed";
+  id: KvmSwitchId;
+  key: string;
 }
 
 /**
@@ -57,6 +70,7 @@ union KvmEvent {
   @TypeSpec.Events.contentType("application/json") hello: StreamHello,
   @TypeSpec.Events.contentType("application/json") heartbeat: Heartbeat,
   @TypeSpec.Events.contentType("application/json") `switch.state`: SwitchStateEvent,
+  @TypeSpec.Events.contentType("application/json") `switch.removed`: SwitchRemovedEvent,
   @TypeSpec.Events.contentType("application/json") `switch-request`: SwitchRequestEvent,
   @TypeSpec.Events.contentType("application/json") resync: StreamResync,
 }
@@ -64,10 +78,10 @@ union KvmEvent {
 @route("/api/events")
 interface Events {
   /**
-   * The live state as server-sent events: `hello` first, then a `switch.state` or `switch-request` per
-   * change, and a `heartbeat` while idle. Ids are `<epoch>-<seq>` and nothing is replayed: a reconnect whose
-   * `Last-Event-ID` is not the latest event's id (from another epoch, older, or not one this run issued) gets
-   * `resync` after `hello`. A client 256 events behind is disconnected and re-reads on reconnect. The stream
+   * The live state as server-sent events: `hello` first, then a `switch.state`, `switch.removed` or
+   * `switch-request` per change, and a `heartbeat` while idle. Ids are `<epoch>-<seq>` and nothing is
+   * replayed: a reconnect whose `Last-Event-ID` is not the latest event's id (from another epoch, older, or
+   * not one this run issued) gets `resync` after `hello`. A client 256 events behind is disconnected and re-reads on reconnect. The stream
    * ends when the service stops.
    */
   @get stream(@header("Last-Event-ID") lastEventId?: string): SSEStream<KvmEvent>;
