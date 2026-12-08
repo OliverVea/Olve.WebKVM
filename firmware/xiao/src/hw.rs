@@ -15,7 +15,7 @@ use esp_idf_svc::hal::uart::{config::Config, UartRxDriver, UART1};
 use esp_idf_svc::hal::units::Hertz;
 use esp_idf_svc::sys::TickType_t;
 use webkvm_protocol::jp1::{Jp1Decoder, Jp1Lines, Jp1State};
-use webkvm_protocol::serial::LineCutter;
+use webkvm_protocol::serial::{routed_input, LineCutter};
 use webkvm_protocol::KvmInput;
 
 use crate::sys::{self, gpio};
@@ -95,9 +95,23 @@ pub fn start_jp1(shared: Arc<Shared>, events: Sender<Event>) -> anyhow::Result<(
         let _task = sys::name_this_task("jp1");
         let mut decoder = Jp1Decoder::new(sys::uptime_ms());
         let mut shown = decoder.state();
+        let mut raw = None;
         log::info!(target: "kvm", "KVM starting");
         loop {
             let lines = Jp1Lines { gpio1: gpio::high(JP1_GPIO1), gpio2: gpio::high(JP1_GPIO2), sw: gpio::high(JP1_SW) };
+            if raw != Some(lines) {
+                raw = Some(lines);
+                log::debug!(
+                    target: "jp1",
+                    "SW {} GPIO1 {} GPIO2 {}",
+                    u8::from(lines.sw),
+                    u8::from(lines.gpio1),
+                    u8::from(lines.gpio2)
+                );
+            }
+            if let Some((input, at)) = shared.routed.lock().unwrap().take() {
+                decoder.routed(at, input);
+            }
             if let Some(state) = decoder.step(sys::uptime_ms(), lines) {
                 log::info!(target: "kvm", "{}", Jp1State::describe_change(shown, state));
                 shown = state;
@@ -126,6 +140,12 @@ pub fn start_serial(shared: Arc<Shared>, uart: UART1<'static>, rx: Gpio8<'static
                 _ => cutter.idle(sys::uptime_ms(), uart.count().unwrap_or(0) == 0, &mut lines),
             }
             if !lines.is_empty() {
+                for line in lines.iter() {
+                    if let Some(input) = routed_input(line) {
+                        log::debug!(target: "serial", "{line}");
+                        *shared.routed.lock().unwrap() = Some((input, sys::uptime_ms()));
+                    }
+                }
                 let mut log = shared.serial.lock().unwrap();
                 for line in lines.drain(..) {
                     log.push(line);

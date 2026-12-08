@@ -76,6 +76,8 @@ pub struct Shared {
     pub setup_done_at: AtomicU32,
     pub serial: Mutex<SerialLog>,
     pub jp1: Mutex<Jp1State>,
+    /// The last `Routing Change` line's input and uptime (ms), for the `JP1` monitor.
+    pub routed: Mutex<Option<(u8, u32)>>,
     pub link_up: AtomicBool,
     /// Which line selects each input.
     pub lines: Mutex<LineMap>,
@@ -163,6 +165,7 @@ fn run() -> anyhow::Result<()> {
         setup_done_at: AtomicU32::new(0),
         serial: Mutex::new(SerialLog::new()),
         jp1: Mutex::new(Jp1State::Starting),
+        routed: Mutex::new(None),
         link_up: AtomicBool::new(false),
         lines: Mutex::new(lines),
     });

@@ -188,9 +188,26 @@ impl SerialLog {
     }
 }
 
+/// The input a `Routing Change PortN=>TxA` line names: on the KCEVE KVM, input 4 − N.
+pub fn routed_input(line: &str) -> Option<u8> {
+    let rest = line.strip_prefix("Routing Change Port")?;
+    let port = rest.as_bytes().first()?.checked_sub(b'0')?;
+    (port <= 3 && rest[1..].starts_with("=>")).then(|| 4 - port)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn routing_lines_name_input_4_minus_the_port() {
+        assert_eq!(routed_input("Routing Change Port3=>TxA"), Some(1));
+        assert_eq!(routed_input("Routing Change Port2=>TxA"), Some(2));
+        assert_eq!(routed_input("Routing Change Port0=>TxA"), Some(4));
+        assert_eq!(routed_input("Routing Change Port4=>TxA"), None);
+        assert_eq!(routed_input("Port3:Set BCaps/Status REC mode"), None);
+        assert_eq!(routed_input("Routing Change Port"), None);
+    }
 
     fn cut(chunks: &[(&[u8], Millis)]) -> Vec<String> {
         let mut c = LineCutter::new();
