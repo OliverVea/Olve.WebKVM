@@ -184,7 +184,8 @@ model SwitchInputStatus {
 
   /**
    * What the serial log last told of the signal into this input: its `vic`, `resolution`, `refreshHz`, `link`,
-   * `frlRate` and `dsc` where the log gives them; the KC-KVM842 logs the other fields only for the output.
+   * `frlRate` and `dsc` where the log gives them; the KC-KVM842 logs the other fields only for the output. `link`,
+   * `frlRate` and `dsc` stay null until the input is `receiving`: a port still training logs passing values.
    */
   signal: VideoSignal;
 }

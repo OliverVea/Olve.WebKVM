@@ -182,6 +182,18 @@ public sealed class SignalVideoTests
     }
 
     [Test]
+    public async Task AnInputsLink_IsShownOnlyWhileItReceives()
+    {
+        // test-kvm on 2026-12-08 with the monitor off: input 1 retrains every 5 s and never receives.
+        var (looping, _) = Last(["Port3:Rx FRL 0->3, set 1", "--------------Port3 Power Down-----------", "Port3:PlugRxDetect", "Port3:Rx FRL 0->0, set 1"]);
+        var (receiving, _) = Last(["Port3:PlugRxDetect", "Port3:Rx FRL 0->2, set 1", "Port3:DSC detected, 7", "Port3:RxReceiving", "Port3:Get Vic = [76]"]);
+
+        await Assert.That(looping.Signal1.Link).IsEqualTo(LinkMode.Tmds);
+        await Assert.That(looping.ShownSignalOf(1)).IsEqualTo(VideoSignal.Unknown);
+        await Assert.That(receiving.ShownSignalOf(1)).IsEqualTo(new VideoSignal(118, null, null, LinkMode.Frl, 2, true));
+    }
+
+    [Test]
     public async Task UnknownFields_AreNotCompared()
     {
         var live = new VideoSignal(null, ColorFormat.YCbCr444, null, null, null, null);

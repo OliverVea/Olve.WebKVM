@@ -57,6 +57,15 @@ public sealed record SwitchSignals(InputSource Input1, InputSource Input2, Input
             _ => VideoSignal.Unknown,
         };
 
+    /// <summary>
+    /// The input's signal as shown: its link, FRL rate and DSC only while it receives. A port that is still training
+    /// logs <c>Rx FRL 0->0</c> on every power-up, which reads as TMDS without being one.
+    /// </summary>
+    public VideoSignal ShownSignalOf(int input) =>
+        SourceOf(input) == InputSource.Receiving
+            ? SignalOf(input)
+            : SignalOf(input) with { Link = null, FrlRate = null, Dsc = null };
+
     public SwitchSignals WithSignal(int input, VideoSignal signal) =>
         input switch
         {
