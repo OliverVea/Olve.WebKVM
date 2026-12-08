@@ -30,6 +30,7 @@ work laptop) still needs nothing installed.
 ```bash
 # sign-in and instances (as pl and reg)
 wkvm login [--device | --browser] [--api-url <url>] [--profile <name>]   # OIDC against the instance's Dex (GitHub)
+wkvm login --check [--profile <name>]       # is the login good? asks the server: the user and instance (0), or run wkvm login (1)
 wkvm logout
 wkvm profile list                           # the profiles in ~/.wkvm: instance, logged in, selected
 wkvm update                                 # replace this wkvm with the profile's server build
@@ -104,6 +105,10 @@ wkvm device update <switch>                 # offer the firmware this service sh
   device flow (RFC 8628) with a URL and QR code to approve, and it is chosen by itself over SSH or on a headless
   machine. `offline_access` gives a refresh token, so tokens renew themselves. `Auth:Allow` still decides who gets
   in: a 403 prints "this account isn't on the server's allow list".
+- **Checking a login:** `wkvm login --check` refreshes an expiring token, then asks the server with one cheap
+  authenticated GET (the switch list). Signed in, it prints the user from the token's claims (`preferred_username`,
+  else `name`, `email`, `sub`; a machine token is named by where it came from) and the instance, and exits 0.
+  Otherwise (no token, 401, 403) it says to run `wkvm login` and exits 1. `--json` prints `{ ok, user, instance }`.
 - **Chart change needed:** the Dex static client lists only `<origin>/callback` today. It gains
   `/device/callback` and the five loopback `http://127.0.0.1:<port>/callback` URIs, as `reg`'s chart has them.
   This is a feature for the template too: offer it upstream (template parity).
@@ -185,7 +190,7 @@ As `reg` does it (not `pl`'s GitHub releases):
   - `device add --wait`'s prompt loop;
   - profiles, login and refresh, as in `reg`'s tests.
 - **Scenarios:** Gherkin features describe how `wkvm` behaves for its users: switching, machines and presets,
-  waiting, device setup, and the log. `scenarios/steps.ts` defines each sentence, and a sentence with no definition
+  waiting, checking the login, device setup, and the log. `scenarios/steps.ts` defines each sentence, and a sentence with no definition
   fails its scenario. `tools/cli-scenarios.sh <url>` installs `wkvm` from that server, as `reg`'s does, and runs
   them with a machine token; without a URL they skip.
   - `tools/api-image.sh` runs them against the image on the InMemory driver, where presses are allowed: there

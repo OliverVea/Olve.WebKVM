@@ -108,6 +108,15 @@ step(/^wkvm applies the preset( and waits)?$/, (w, [, waits]) => {
   w.last = wkvm('apply', w.preset, ...(waits ? ['--wait'] : []));
 });
 
+step(
+  /^wkvm checks its login( with a token the server doesn't know)?$/,
+  (w, [, unknown]) => {
+    w.last = unknown
+      ? wkvm('login', '--check', '--token', `olve-webkvm_${'0'.repeat(32)}`)
+      : wkvm('login', '--check');
+  },
+);
+
 step(/^wkvm waits for that request$/, (w) => {
   w.last = wkvm('wait', w.request);
 });

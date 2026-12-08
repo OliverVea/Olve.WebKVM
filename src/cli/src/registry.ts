@@ -14,6 +14,10 @@ export type CommandContext = {
   stderr(line: string): void;
   api: Client;
   apiUrl: string;
+  /** The bearer the API client sends (the profile's login refreshed first), if any. */
+  token(): Promise<string | undefined>;
+  /** Where that bearer comes from: `--token`, `WKVM_TOKEN`, the profile, or none. */
+  tokenSource: string;
   profile: Profile;
   /** Where the profile file lives. */
   configPath: string;

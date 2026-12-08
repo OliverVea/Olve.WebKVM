@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http';
-import { authConfigGet } from '@api/index';
-import { call } from '../api';
+import { authConfigGet, switchesList } from '@api/index';
+import { apiError, call } from '../api';
 import {
   authorizeUrl,
   codeChallenge,
@@ -14,7 +14,7 @@ import {
   type TokenSet,
 } from '../auth/oidc';
 import { renderQr } from '../auth/terminal-qr';
-import { CliError } from '../errors';
+import { CliError, describe, ExitCode } from '../errors';
 import { saveProfile, type LoginFlow } from '../profiles';
 import type { Command, CommandContext } from '../registry';
 
@@ -25,7 +25,7 @@ const BROWSER_TIMEOUT_MS = 5 * 60_000;
 
 export const loginCommand: Command = {
   noun: 'login',
-  flags: ['device', 'browser'],
+  flags: ['device', 'browser', 'check'],
   summary:
     'Log in (browser or device flow) and cache the token; a profile remembers its instance and flow',
   detail: `wkvm login   Log in and cache the token in ~/.wkvm
@@ -45,8 +45,13 @@ several logins side by side (the profile is 'default' unless given), e.g.
 Then \`wkvm switches --profile beta\`; \`wkvm profile list\` shows them.
 
 A profile remembers its instance and the flow its last login forced, so logging in again
-needs only \`wkvm login --profile beta\`; a new --url, --device or --browser replaces them.`,
+needs only \`wkvm login --profile beta\`; a new --url, --device or --browser replaces them.
+
+wkvm login --check   Whether the login works, without logging in: asks the server (the
+token refreshed first if it is expiring), then prints the user and the instance and exits 0,
+or says to run \`wkvm login\` and exits 1. --json prints { ok, user, instance }.`,
   async run(ctx) {
+    if (ctx.args.flag('check')) return checkLogin(ctx);
     const frontend = await call(authConfigGet({ client: ctx.api }));
     if (!frontend.authority || !frontend.clientId)
       throw new CliError(
@@ -101,6 +106,55 @@ needs only \`wkvm login --profile beta\`; a new --url, --device or --browser rep
     });
   },
 };
+
+/** `wkvm login --check`: the switch list, a cheap authenticated GET, decides; the user comes from the token's claims. */
+async function checkLogin(ctx: CommandContext): Promise<void> {
+  const instance = ctx.apiUrl;
+  const token = await ctx.token();
+  let ok = false;
+  let reason = `Not logged in to ${instance}.`;
+  if (token) {
+    const result = await switchesList({ client: ctx.api });
+    if (!result.response)
+      throw new CliError(`Could not reach ${instance}: ${describe(result.error)}`, true);
+    const { status, statusText } = result.response;
+    if (result.response.ok) ok = true;
+    else if (status === 401) reason = `${instance} does not accept the login (401).`;
+    else if (status === 403)
+      reason = `${instance} accepts the login, but the account isn't on its allow list (403).`;
+    else throw apiError(status, statusText, result.error);
+  }
+  const user = ok && token ? userOf(token) : null;
+  ctx.out.emit({ ok, user, instance }, () => {
+    if (ok)
+      ctx.out.line(
+        `Logged in to ${instance} as ${user ?? `a machine token (${ctx.tokenSource})`}.`,
+      );
+  });
+  if (ok) return;
+  const login =
+    ctx.profile.name === 'default'
+      ? 'wkvm login'
+      : `wkvm login --profile ${ctx.profile.name}`;
+  ctx.stderr(`error: ${reason} Run \`${login}\`.`);
+  ctx.exitCode = ExitCode.Failure;
+}
+
+/** Who a JWT is for, from its claims; null for a machine token (not a JWT) or one without them. */
+export function userOf(token: string): string | null {
+  const payload = token.split('.')[1];
+  if (!payload || token.split('.').length !== 3) return null;
+  try {
+    const claims = JSON.parse(
+      Buffer.from(payload, 'base64url').toString('utf8'),
+    ) as Record<string, unknown>;
+    for (const key of ['preferred_username', 'name', 'email', 'sub'])
+      if (typeof claims[key] === 'string' && claims[key]) return claims[key] as string;
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 /** Authorization code + PKCE with the redirect to a loopback listener on one of the allowed ports. */
 async function browserFlow(
