@@ -1,18 +1,17 @@
-//! The firmware's log: to the USB console (ESP-IDF's format), and into a RAM ring of 100 lines that the link sends
+//! The firmware's log: to the USB console (in ESP-IDF's layout), and into a RAM ring of 100 lines that the link sends
 //! to WebKVM as `log` messages, including lines from while it was disconnected. The ring takes this firmware's own
 //! lines at info and up, and other crates' at warn and up.
 
+use std::io::Write as _;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Mutex;
 
-use esp_idf_svc::log::EspIdfLogger;
 use log::{Level, LevelFilter, Log, Metadata, Record};
 use webkvm_protocol::messages::{LogLevel, LogLine};
 use webkvm_protocol::ring::Ring;
 
 pub const RING_LINES: usize = 100;
 
-static CONSOLE: EspIdfLogger<()> = EspIdfLogger::new(());
 static RING: Mutex<Option<Ring<LogLine>>> = Mutex::new(None);
 static CONSOLE_LEVEL: AtomicU8 = AtomicU8::new(Level::Info as u8);
 
@@ -59,8 +58,18 @@ impl Log for Logger {
 
     fn log(&self, record: &Record) {
         let level = record.level();
+        // Written here rather than through EspIdfLogger, which also filters on ESP-IDF's own level (info), so
+        // `log debug` would show nothing.
         if (level as u8) <= console_level() {
-            CONSOLE.log(record);
+            let marker = match level {
+                Level::Error => 'E',
+                Level::Warn => 'W',
+                Level::Info => 'I',
+                Level::Debug => 'D',
+                Level::Trace => 'V',
+            };
+            let mut out = std::io::stdout().lock();
+            let _ = writeln!(out, "{marker} ({}) {}: {}", crate::sys::uptime_ms(), record.target(), record.args());
         }
         let threshold = if own(record.target()) { Level::Info } else { Level::Warn };
         if level <= threshold {
