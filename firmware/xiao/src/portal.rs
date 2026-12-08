@@ -18,6 +18,7 @@ use crate::{sys, wifi, Shared};
 
 const PAGE: &str = include_str!("setup.html");
 const JOIN_TIMEOUT_MS: u32 = 20_000;
+const FORM_ANSWER_MS: u64 = 500;
 const FORM_MAX: usize = 1024;
 
 pub struct Portal {
@@ -166,6 +167,8 @@ fn join_and_connect(shared: &Shared, form: SetupForm) {
     shared.target_version.fetch_add(1, Ordering::Relaxed);
     *shared.pending_wifi.lock().unwrap() = None;
 
+    // Joining restarts the setup network and drops the phone: let the form's answer go out first.
+    sys::sleep_ms(FORM_ANSWER_MS);
     let was_up = wifi::is_up();
     if let Err(e) = shared.wifi.lock().unwrap().join(&form.ssid, &form.password) {
         set_progress(shared, Progress::WifiFailed { message: e.to_string() });
