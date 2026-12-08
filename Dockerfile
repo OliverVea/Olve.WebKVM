@@ -16,6 +16,20 @@ COPY src/frontend/ ./
 COPY --from=spec /repo/artifacts/clients ../../artifacts/clients
 RUN bun run build
 
+# wkvm, one binary per platform, served at /download/<asset> by this image (Distribution/). The image
+# build has no version input, so they report `wkvm image` (from source it is `wkvm dev`).
+FROM oven/bun:1.4.3 AS cli
+WORKDIR /repo/src/cli
+COPY src/cli/package.json src/cli/bun.lock ./
+RUN bun install --frozen-lockfile
+COPY src/cli/ ./
+COPY --from=spec /repo/artifacts/clients ../../artifacts/clients
+RUN for target in linux-x64 linux-arm64 darwin-arm64 darwin-x64 windows-x64; do \
+      out="wkvm-$target"; [ "$target" = windows-x64 ] && out=wkvm-win-x64.exe; \
+      bun build src/main.ts --compile --minify --target="bun-$target" \
+        --define 'process.env.WKVM_VERSION="image"' --outfile "../../artifacts/cli/$out" || exit 1; \
+    done
+
 # An exact SDK tag, the same as the pipeline's (.pipelines/lib/toolchain.ts).
 FROM mcr.microsoft.com/dotnet/sdk:11.0.100-resolute AS build
 RUN apt-get update && apt-get install -y clang zlib1g-dev
@@ -38,5 +52,6 @@ WORKDIR /app
 COPY --from=build /app .
 # Static SPA served at / by UseStaticFiles + the index fallback (see Program.cs).
 COPY --from=frontend /repo/src/frontend/dist ./wwwroot
+COPY --from=cli /repo/artifacts/cli ./cli
 
 ENTRYPOINT ["./Olve.WebKVM"]
