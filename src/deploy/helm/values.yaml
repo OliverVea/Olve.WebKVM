@@ -67,12 +67,14 @@ config:
   # JSON lines on stdout: the homelab's node collector ships them to OpenObserve as queryable fields.
   Logging__Console__FormatterName: "json"
 
-# Extra env vars from existing Secrets: [{ name: <secret>, envMap: { <ENV_VAR>: <key> } }].
-# The XIAOs' ESPHome web server credentials (Kvm:EspHome, the same pair as the firmware's web_server auth): a
-# Secret the owner creates in each namespace, with keys `username` and `password`. Without it the pod doesn't
-# start; without the values the app refuses to (the EspHome driver never falls back to another).
+# Extra env vars from existing Secrets: [{ name: <secret>, optional: <bool>, envMap: { <ENV_VAR>: <key> } }].
+# `optional: true` lets the pod start without the Secret (the env vars are then unset).
+# The XIAOs' ESPHome web server credentials (Kvm:EspHome, the same pair as the ESPHome web_server auth): a
+# Secret the owner creates in a namespace that has ESPHome switches, with keys `username` and `password`. Without
+# it the app still starts and its ESPHome switches stay unavailable; device switches don't need it.
 secrets:
   - name: olve-webkvm-esphome
+    optional: true
     envMap:
       Kvm__EspHome__Username: username
       Kvm__EspHome__Password: password

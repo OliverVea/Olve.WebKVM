@@ -23,11 +23,24 @@ public class KvmConfigurationTests
     }
 
     [Test]
-    public async Task Read_NoDriver_IsEspHome_WhichStopsWithoutItsCredentials()
+    public async Task Read_NoDriver_IsEspHome_AndStartsWithoutCredentials()
     {
-        await Assert.That(() => KvmConfiguration.Read(Config())).Throws<InvalidOperationException>()
-            .WithMessage("Kvm:EspHome:Username and Kvm:EspHome:Password must be set for the EspHome driver (Kvm:Driver): user secrets locally, the chart's Secret when deployed.");
-        await Assert.That(KvmConfiguration.Read(Config(Credentials)).Driver).IsEqualTo(KvmDriverKind.EspHome);
+        var settings = KvmConfiguration.Read(Config());
+
+        await Assert.That(settings.Driver).IsEqualTo(KvmDriverKind.EspHome);
+        await Assert.That(settings.EspHome).IsNull();
+        await Assert.That(KvmConfiguration.Read(Config(Credentials)).EspHome).IsNotNull();
+    }
+
+    [Test]
+    [Arguments("Kvm:EspHome:Username")]
+    [Arguments("Kvm:EspHome:Password")]
+    public async Task Read_EspHome_OneCredentialWithoutTheOther_StopsStartup(string key)
+    {
+        var one = Credentials.Single(c => c.Item1 == key);
+
+        await Assert.That(() => KvmConfiguration.Read(Config(one))).Throws<InvalidOperationException>()
+            .WithMessage("Kvm:EspHome:Username and Kvm:EspHome:Password are set together or not at all (Kvm:Driver EspHome): user secrets locally, the chart's Secret when deployed.");
     }
 
     [Test]

@@ -4,7 +4,7 @@ namespace Olve.WebKVM.Switches;
 
 /// <summary>
 /// The <c>Kvm</c> configuration: the driver and, for the ESPHome driver, the XIAOs' web server credentials (null for
-/// any other driver). The switches themselves are runtime configuration (<see cref="SwitchCatalog"/>).
+/// any other driver, and for an ESPHome driver without them). The switches themselves are runtime configuration (<see cref="SwitchCatalog"/>).
 /// </summary>
 public sealed record KvmSettings(KvmDriverKind Driver, EspHomeCredentials? EspHome = null)
 {

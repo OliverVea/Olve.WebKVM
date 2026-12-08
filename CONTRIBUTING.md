@@ -82,9 +82,9 @@ Sources, highest first: command-line args (`--Port 9090`), user secrets (`dotnet
 | `OpenTelemetry:Headers` | — | OTLP headers, `k1=v1,k2=v2`, e.g. a backend's API key |
 | `Storage:Mode` | `Ephemeral` | `Ephemeral` (in-memory) or `Persistent` (snapshot to disk) |
 | `Storage:Directory` | `data` | Directory for `Persistent` snapshots |
-| `Kvm:Driver` | `EspHome` | The driver of ESPHome switches: `EspHome` (the XIAOs' ESPHome web servers) or `InMemory` (no hardware: `appsettings.Development.json` and the tests). EspHome never falls back: without its credentials, startup stops. Device switches always go through the device link |
+| `Kvm:Driver` | `EspHome` | The driver of ESPHome switches: `EspHome` (the XIAOs' ESPHome web servers) or `InMemory` (no hardware: `appsettings.Development.json` and the tests). EspHome never falls back: without its credentials the service starts and its ESPHome switches stay unavailable (one of the two alone stops startup). Device switches always go through the device link |
 | `Kvm:InMemory:Simulate` | `false` | With `Kvm:Driver=InMemory`: each switch acts like a KC-KVM842 (sources on inputs 1 to 3, none on 4, a monitor on the output, the controller's serial log, 1.2 s per press), for demos and UI review |
-| `Kvm:EspHome:Username`, `Kvm:EspHome:Password` | — | The XIAOs' web server Basic auth, one pair for all and never in the API; user secrets locally, the chart's Secret deployed. Required by `EspHome` |
+| `Kvm:EspHome:Username`, `Kvm:EspHome:Password` | — | The XIAOs' web server Basic auth, one pair for all and never in the API; user secrets locally, the chart's optional Secret deployed. Needed only for ESPHome switches |
 | `Devices:LinkHost` | the request's host | The device link's host the Add device page shows (`linkHost`); unset, the host `POST /api/device-setups` came through. Not a secret |
 | `Devices:SetupCodeLifetime` | `00:30:00` | How long a setup code lives |
 | `Devices:FirmwareDirectory` | `firmware`, next to the app | The device firmware this service ships: `firmware.bin` and `firmware.json` (`{"version": …, "sha256": …}`). None there, none offered |
@@ -364,9 +364,9 @@ A fresh deploy needs, per namespace:
   secrets must still be set, to anything, since the deploys declare them): that Dex must list
   `clientId` (default `olve-webkvm`) as a public static client with `https://<host>/callback` as a
   redirect URI, and load GitHub groups if `allow.orgs` is set. beta-test then checks discovery at `issuer`.
-- **The XIAOs' credentials.** A Secret `olve-webkvm-esphome` with keys `username` and `password` (the
-  firmware's `web_server` `auth`), which `values.yaml`'s `secrets` maps to `Kvm__EspHome__*`: without it the pod
-  doesn't start. The switches themselves are added through the API on each instance; the cluster resolves
+- **The XIAOs' credentials, only with ESPHome switches.** A Secret `olve-webkvm-esphome` with keys `username` and
+  `password` (the ESPHome `web_server` `auth`), which `values.yaml`'s `secrets` maps to `Kvm__EspHome__*`. It is
+  optional: without it the pod starts and ESPHome switches stay unavailable; device switches don't need it. The switches themselves are added through the API on each instance; the cluster resolves
   no mDNS, so give each an `address` the pod can reach. Beta and prod reach the same XIAOs; neither ever
   presses one by itself, and the API tests press only switches they created, never on a deployment.
 - **Beta's machine token.** A random `olve-webkvm_<hex>` as the `BETA_TOKEN` secret, and its sha256

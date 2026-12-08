@@ -35,6 +35,7 @@ public class ApiTarget : IAsyncInitializer, IAsyncDisposable
     public const string TestSwitchKeyPrefix = "apitest-";
 
     private readonly bool _espHome;
+    private readonly bool _espHomeCredentials;
     private readonly Uri? _baseUrl;
     private readonly string? _token = Environment.GetEnvironmentVariable(BaseUrlVariable) is { Length: > 0 }
         && Environment.GetEnvironmentVariable(TokenVariable) is { Length: > 0 } token ? token : null;
@@ -47,9 +48,11 @@ public class ApiTarget : IAsyncInitializer, IAsyncDisposable
     }
 
     /// <param name="espHome">The service on the ESPHome driver: in process, or at <c>API_ESPHOME_BASE_URL</c>.</param>
-    protected ApiTarget(bool espHome)
+    /// <param name="espHomeCredentials">In process, whether that service has <c>Kvm:EspHome</c> credentials.</param>
+    protected ApiTarget(bool espHome, bool espHomeCredentials = true)
     {
         _espHome = espHome;
+        _espHomeCredentials = espHomeCredentials;
         var variable = espHome ? EspHomeBaseUrlVariable : BaseUrlVariable;
         _baseUrl = Environment.GetEnvironmentVariable(variable) is { Length: > 0 } url ? new Uri(url) : null;
     }
@@ -81,7 +84,7 @@ public class ApiTarget : IAsyncInitializer, IAsyncDisposable
     {
         if (IsInProcess)
         {
-            _factory = new ApiFactory(_espHome);
+            _factory = new ApiFactory(_espHome, _espHomeCredentials);
             _ = _factory.Server; // start now, so host failures surface in setup, not in the first test
             return;
         }

@@ -44,12 +44,16 @@ spec:
             {{- end }}
             {{- range .Values.secrets }}
             {{- $secretName := .name }}
+            {{- $optional := .optional | default false }}
             {{- range $envVar, $key := .envMap }}
             - name: {{ $envVar }}
               valueFrom:
                 secretKeyRef:
                   name: {{ $secretName }}
                   key: {{ $key }}
+                  {{- if $optional }}
+                  optional: true
+                  {{- end }}
             {{- end }}
             {{- end }}
           livenessProbe:

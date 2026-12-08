@@ -9,6 +9,9 @@ public enum KvmDriverKind
     /// <summary><see cref="InMemoryKvmDriver"/>: no hardware. Development (<c>appsettings.Development.json</c>) and the tests.</summary>
     InMemory,
 
-    /// <summary><see cref="EspHomeKvmDriver"/>: the XIAOs' ESPHome web servers. The default, so a deployment runs it.</summary>
+    /// <summary>
+    /// <see cref="EspHomeKvmDriver"/>: the XIAOs' ESPHome web servers. The default, so a deployment runs it. Without
+    /// <c>Kvm:EspHome</c> credentials, <see cref="UnconfiguredEspHomeDriver"/>: its switches stay unavailable.
+    /// </summary>
     EspHome,
 }

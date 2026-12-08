@@ -45,13 +45,17 @@ public static class KvmServices
         services.AddSingleton<SwitchRequestChecks>();
         services.AddSingleton<SwitchRequestBatch>();
 
-        if (settings.EspHome is { } credentials)
+        if (settings.Driver == KvmDriverKind.EspHome && settings.EspHome is { } credentials)
         {
             services.AddKeyedSingleton<IKvmDriver>(EspHomeDriver, (provider, _) => new EspHomeKvmDriver(
                 credentials,
                 EspHomeKvmDriver.CreateHandler(),
                 provider.GetRequiredService<TimeProvider>(),
                 provider.GetRequiredService<ILogger<EspHomeKvmDriver>>()));
+        }
+        else if (settings.Driver == KvmDriverKind.EspHome)
+        {
+            services.AddKeyedSingleton<IKvmDriver, UnconfiguredEspHomeDriver>(EspHomeDriver);
         }
         else if (settings.Simulate)
         {
