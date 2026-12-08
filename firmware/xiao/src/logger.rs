@@ -1,0 +1,87 @@
+//! The firmware's log: to the USB console (ESP-IDF's format), and into a RAM ring of 100 lines that the link sends
+//! to WebKVM as `log` messages, including lines from while it was disconnected. The ring takes this firmware's own
+//! lines at info and up, and other crates' at warn and up.
+
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::Mutex;
+
+use esp_idf_svc::log::EspIdfLogger;
+use log::{Level, LevelFilter, Log, Metadata, Record};
+use webkvm_protocol::messages::{LogLevel, LogLine};
+use webkvm_protocol::ring::Ring;
+
+pub const RING_LINES: usize = 100;
+
+static CONSOLE: EspIdfLogger<()> = EspIdfLogger::new(());
+static RING: Mutex<Option<Ring<LogLine>>> = Mutex::new(None);
+static CONSOLE_LEVEL: AtomicU8 = AtomicU8::new(Level::Info as u8);
+
+struct Logger;
+static LOGGER: Logger = Logger;
+
+pub fn init() {
+    *RING.lock().unwrap() = Some(Ring::new(RING_LINES));
+    let _ = log::set_logger(&LOGGER);
+    log::set_max_level(LevelFilter::Debug);
+}
+
+/// `log debug` / `log info` on the console.
+pub fn set_console_level(level: Level) {
+    CONSOLE_LEVEL.store(level as u8, Ordering::Relaxed);
+}
+
+fn console_level() -> u8 {
+    CONSOLE_LEVEL.load(Ordering::Relaxed)
+}
+
+fn own(target: &str) -> bool {
+    target.starts_with("webkvm") || matches!(target, "kvm" | "link" | "jp1" | "setup" | "ota" | "wifi" | "serial")
+}
+
+/// `webkvm_xiao::link` → `link`.
+fn tag(target: &str) -> String {
+    target.rsplit("::").next().unwrap_or(target).to_string()
+}
+
+/// Up to `n` of the oldest lines waiting to be sent.
+pub fn take(n: usize) -> Vec<LogLine> {
+    RING.lock().unwrap().as_mut().map(|r| r.take(n)).unwrap_or_default()
+}
+
+pub fn waiting() -> usize {
+    RING.lock().unwrap().as_ref().map_or(0, |r| r.len())
+}
+
+impl Log for Logger {
+    fn enabled(&self, m: &Metadata) -> bool {
+        (m.level() as u8) <= console_level().max(Level::Info as u8)
+    }
+
+    fn log(&self, record: &Record) {
+        let level = record.level();
+        if (level as u8) <= console_level() {
+            CONSOLE.log(record);
+        }
+        let threshold = if own(record.target()) { Level::Info } else { Level::Warn };
+        if level <= threshold {
+            let line = LogLine {
+                uptime_seconds: crate::sys::uptime_s(),
+                level: match level {
+                    Level::Error => LogLevel::Error,
+                    Level::Warn => LogLevel::Warn,
+                    Level::Info => LogLevel::Info,
+                    _ => LogLevel::Debug,
+                },
+                tag: tag(record.target()),
+                text: record.args().to_string(),
+            };
+            if let Ok(mut ring) = RING.try_lock() {
+                if let Some(ring) = ring.as_mut() {
+                    ring.push(line);
+                }
+            }
+        }
+    }
+
+    fn flush(&self) {}
+}

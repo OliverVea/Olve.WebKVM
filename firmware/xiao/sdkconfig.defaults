@@ -1,0 +1,53 @@
+# WebKVM firmware for the XIAO ESP32-C3 (docs/design/device-link.md, "Toolchain").
+
+# Flash and partitions: the ESPHome builds' table, so the two OTA into each other. ESP-IDF resolves the file
+# against esp-idf-sys's CMake project in target/riscv32imc-esp-espidf/<profile>/build/esp-idf-sys/<hash>/out; a
+# different cargo layout fails the build loudly. The image must fit one 0x1C0000 app slot: README, "Size".
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../../../../../../partitions.csv"
+CONFIG_PARTITION_TABLE_OFFSET=0x8000
+
+# OTA: bootloader rollback (a new image boots on trial and is marked valid after `welcome`).
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# Size.
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+CONFIG_BOOTLOADER_COMPILER_OPTIMIZATION_SIZE=y
+
+# TLS: ESP-IDF's CA bundle (the link host has a Let's Encrypt certificate).
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y
+CONFIG_MBEDTLS_TLS_CLIENT_ONLY=y
+
+# Watchdogs: the task watchdog at 10 s, panicking; the interrupt watchdog.
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_INIT=y
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=10
+CONFIG_ESP_INT_WDT=y
+CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT=y
+
+# Wi-Fi: WPA3-SAE on the setup network.
+CONFIG_ESP_WIFI_SOFTAP_SAE_SUPPORT=y
+CONFIG_ESP_WIFI_ENABLE_WPA3_SAE=y
+
+# Console on the C3's USB Serial/JTAG, never UART0: GPIO20 (UART0 RX) carries JP1's SW.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+
+# Stacks: Rust needs more than C's defaults.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
+CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096
+CONFIG_FREERTOS_IDLE_TASK_STACKSIZE=4096
+CONFIG_PTHREAD_TASK_STACK_SIZE_DEFAULT=8192
+
+# Sockets: the setup page's server (up to 7), its DNS, the link and spares.
+CONFIG_LWIP_MAX_SOCKETS=16
+
+# HTTP server for the setup page: room for the captive-portal probes' headers.
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
+CONFIG_HTTPD_MAX_URI_LEN=512

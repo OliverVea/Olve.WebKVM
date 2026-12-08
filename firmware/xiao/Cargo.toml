@@ -1,0 +1,38 @@
+[package]
+name = "webkvm-xiao"
+version = "0.1.0"
+edition = "2021"
+resolver = "2"
+rust-version = "1.82"
+description = "WebKVM's firmware for a Seeed XIAO ESP32-C3 inside a KCEVE switch"
+publish = false
+
+[[bin]]
+name = "webkvm-xiao"
+harness = false
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false
+
+[profile.dev]
+debug = true
+opt-level = "z"
+
+[dependencies]
+webkvm-protocol = { path = "../protocol" }
+esp-idf-svc = { version = "0.54.2", default-features = false, features = ["std", "binstart", "alloc"] }
+log = "0.4"
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[build-dependencies]
+embuild = "0.33.7"
+
+# The WebSocket client is a managed component in ESP-IDF 5.
+[[package.metadata.esp-idf-sys.extra_components]]
+remote_component = { name = "espressif/esp_websocket_client", version = "1.5.0" }

@@ -1,0 +1,19 @@
+[build]
+target = "riscv32imc-esp-espidf"
+
+[target.riscv32imc-esp-espidf]
+linker = "ldproxy"
+# `cargo run` flashes bootloader, table and app over USB; the bench migration OTAs the app through ESPHome instead.
+runner = "espflash flash --monitor --partition-table partitions.csv"
+rustflags = ["--cfg", "espidf_time64"]
+
+[unstable]
+build-std = ["std", "panic_abort"]
+# std without "backtrace" (its symboliser, which the firmware never uses), and smaller where it can be.
+build-std-features = ["optimize_for_size"]
+
+[env]
+MCU = "esp32c3"
+# The ESP-IDF of the ESPHome builds on the three XIAOs, whose bootloader runs this app after migration.
+ESP_IDF_VERSION = "v5.5.6"
+ESP_IDF_TOOLS_INSTALL_DIR = "workspace"
