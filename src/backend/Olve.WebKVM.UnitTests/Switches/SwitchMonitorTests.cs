@@ -15,6 +15,7 @@ public sealed class SwitchMonitorTests : IDisposable
     private readonly EntityStore<SwitchObservation, Id<KvmSwitch>> _observations = new([]);
     private readonly Channel<KvmState?> _observed = Channel.CreateUnbounded<KvmState?>();
     private readonly FakeTimeProvider _time = new();
+    private readonly SwitchReconnects _reconnects = new();
     private readonly CancellationTokenSource _timeout = new(TimeSpan.FromSeconds(10));
     private readonly CancellationTokenSource _stop = new();
 
@@ -31,7 +32,7 @@ public sealed class SwitchMonitorTests : IDisposable
     }
 
     private Task Follow(IKvmDriver driver) =>
-        new SwitchMonitor(new EntityStore<KvmSwitch>([Kvm]), _observations, driver, _time, NullLogger<SwitchMonitor>.Instance)
+        new SwitchMonitor(new EntityStore<KvmSwitch>([Kvm]), _observations, driver, _reconnects, _time, NullLogger<SwitchMonitor>.Instance)
             .FollowAsync(Kvm, _stop.Token);
 
     private ValueTask<KvmState?> Next() => _observed.Reader.ReadAsync(_timeout.Token);
@@ -57,8 +58,10 @@ public sealed class SwitchMonitorTests : IDisposable
     public async Task Follow_StreamEnded_ReconnectsAfterTheDelay()
     {
         var driver = new FakeKvmDriver { Unreachable = true };
+        var ended = _time.GetUtcNow();
         var following = Follow(driver);
         await Assert.That(await Next()).IsNull();
+        await Assert.That(_reconnects.DueAt(Kvm.Id)).IsEqualTo(ended + SwitchMonitor.ReconnectDelay);
 
         driver.Unreachable = false;
         driver.ActiveInput = 3;
@@ -71,6 +74,7 @@ public sealed class SwitchMonitorTests : IDisposable
         }
 
         await Assert.That(await next).IsEqualTo(new KvmState(KvmPower.On, 3));
+        await Assert.That(_reconnects.DueAt(Kvm.Id)).IsNull();
         await _stop.CancelAsync();
         await following;
     }

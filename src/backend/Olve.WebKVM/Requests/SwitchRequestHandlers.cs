@@ -37,7 +37,12 @@ internal static class SwitchRequestMapping
 /// created otherwise.
 /// </summary>
 [OperationHandler]
-public sealed class RequestSwitchInputHandler(EntityStore<KvmSwitch> switches, SwitchService readings, SwitchRequestQueue queue) : Contract.ISwitchesRequestHandler
+public sealed class RequestSwitchInputHandler(
+    EntityStore<KvmSwitch> switches,
+    SwitchService readings,
+    SwitchReconnects reconnects,
+    SwitchRequestQueue queue,
+    TimeProvider time) : Contract.ISwitchesRequestHandler
 {
     private const int StartingRetryAfterSeconds = 3;
 
@@ -67,15 +72,14 @@ public sealed class RequestSwitchInputHandler(EntityStore<KvmSwitch> switches, S
             $"/api/switch-requests/{accepted.Id.Value.Value}");
     }
 
-    // TODO: Retry-After for xiao-unreachable: SwitchMonitor knows the next reconnect (ReconnectDelay after the stream ended).
-    private static Contract.SwitchesRequestResponse.ServiceUnavailable? Unavailable(SwitchReading reading) =>
+    private Contract.SwitchesRequestResponse.ServiceUnavailable? Unavailable(SwitchReading reading) =>
         reading.State?.Power switch
         {
             null => Answer(new ResultProblem("The XIAO of switch '{0}' is not answering.", reading.Switch.Key)
             {
                 Tags = ["xiao-unreachable"],
                 IsRetryable = true,
-            }, null),
+            }, SecondsToReconnect(reading.Switch.Id)),
             KvmPower.Off => Answer(new ResultProblem("Switch '{0}' is off.", reading.Switch.Key) { Tags = ["kvm-off"] }, null),
             KvmPower.Starting => Answer(new ResultProblem("Switch '{0}' is starting.", reading.Switch.Key)
             {
@@ -84,6 +88,10 @@ public sealed class RequestSwitchInputHandler(EntityStore<KvmSwitch> switches, S
             }, StartingRetryAfterSeconds),
             _ => null,
         };
+
+    // Rounded up and at least 1; null before the first report or while a connect attempt is under way.
+    private int? SecondsToReconnect(Id<KvmSwitch> switchId) =>
+        reconnects.DueAt(switchId) is { } due ? Math.Max(1, (int)Math.Ceiling((due - time.GetUtcNow()).TotalSeconds)) : null;
 
     private static Contract.SwitchesRequestResponse.ServiceUnavailable Answer(ResultProblem problem, int? retryAfter) =>
         new([problem.ToContract()], retryAfter);

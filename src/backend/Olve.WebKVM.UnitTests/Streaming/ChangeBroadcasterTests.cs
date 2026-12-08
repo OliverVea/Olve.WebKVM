@@ -88,7 +88,7 @@ public class ChangeBroadcasterTests
     }
 
     [Test]
-    public async Task LastEventId_Current_NeedsNoResync_StaleMalformedOrFromAnotherEpoch_Does()
+    public async Task LastEventId_Current_NeedsNoResync_StaleMalformedNeverIssuedOrFromAnotherEpoch_Does()
     {
         var time = new FakeTimeProvider();
         var previousRun = New(time);
@@ -113,6 +113,7 @@ public class ChangeBroadcasterTests
         using var stale = broadcaster.Subscribe(current);
         using var otherEpoch = broadcaster.Subscribe(previousId);
         using var malformed = broadcaster.Subscribe("not-an-id");
+        using var neverIssued = broadcaster.Subscribe($"{broadcaster.Epoch}-7");
         using var fresh = broadcaster.Subscribe(null);
 
         await Assert.That(previousId).IsEqualTo($"{previousRun.Epoch}-1");
@@ -121,6 +122,7 @@ public class ChangeBroadcasterTests
         await Assert.That(stale.NeedsResync).IsTrue();
         await Assert.That(otherEpoch.NeedsResync).IsTrue();
         await Assert.That(malformed.NeedsResync).IsTrue();
+        await Assert.That(neverIssued.NeedsResync).IsTrue();
         await Assert.That(fresh.NeedsResync).IsFalse();
     }
 

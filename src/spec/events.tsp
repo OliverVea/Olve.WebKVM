@@ -35,8 +35,8 @@ model SwitchRequestEvent {
 }
 
 /**
- * Events may have been missed (a `Last-Event-ID` from another epoch, or older than the service can vouch
- * for): re-read `GET /api/switches` and any request being waited on.
+ * Events may have been missed (a `Last-Event-ID` that is not the latest event's: from another epoch, older,
+ * or not one this run issued): re-read `GET /api/switches` and any request being waited on.
  */
 model StreamResync {
   type: "resync";
@@ -63,9 +63,9 @@ interface Events {
   /**
    * The live state as server-sent events: `hello` first, then a `switch.state` or `switch-request` per
    * change, and a `heartbeat` while idle. Ids are `<epoch>-<seq>` and nothing is replayed: a reconnect whose
-   * `Last-Event-ID` is from another epoch or older than the latest event gets `resync` after `hello`. A
-   * client 256 events behind is disconnected and re-reads on reconnect. The stream ends when the service
-   * stops.
+   * `Last-Event-ID` is not the latest event's id (from another epoch, older, or not one this run issued) gets
+   * `resync` after `hello`. A client 256 events behind is disconnected and re-reads on reconnect. The stream
+   * ends when the service stops.
    */
   @get stream(@header("Last-Event-ID") lastEventId?: string): SSEStream<KvmEvent>;
 }

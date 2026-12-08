@@ -51,7 +51,8 @@ public sealed class ChangeBroadcaster(TimeProvider time, ILogger<ChangeBroadcast
 
     /// <summary>
     /// A subscription to every event from now on. It needs a resync when <paramref name="lastEventId"/> is
-    /// given but is not this epoch's latest id (another epoch, an older event, or not an id at all).
+    /// given but is not this epoch's latest id (another epoch, an older event, one this run never issued, or not
+    /// an id at all): only the latest id vouches that nothing was missed.
     /// </summary>
     public ChangeSubscription Subscribe(string? lastEventId)
     {
@@ -63,7 +64,7 @@ public sealed class ChangeBroadcaster(TimeProvider time, ILogger<ChangeBroadcast
 
         lock (_lock)
         {
-            var needsResync = lastEventId is not null && !(TryParse(lastEventId, out var seen) && seen >= _seq);
+            var needsResync = lastEventId is not null && !(TryParse(lastEventId, out var seen) && seen == _seq);
             var subscription = new ChangeSubscription(this, channel, IdOf(_seq), needsResync);
             _subscribers.Add(subscription);
             return subscription;

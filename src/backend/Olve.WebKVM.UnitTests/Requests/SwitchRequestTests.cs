@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Olve.Utilities.Ids;
 using Olve.Utilities.Stores;
@@ -15,6 +16,7 @@ public sealed class SwitchRequestTests : IDisposable
     private readonly EntityStore<SwitchObservation, Id<KvmSwitch>> _observations = new([new SwitchObservation(Kvm.Id, new KvmState(KvmPower.On, 1))]);
     private readonly FakeKvmDriver _driver = new();
     private readonly FakeTimeProvider _time = new();
+    private readonly SwitchReconnects _reconnects = new();
     private readonly SwitchRequestQueue _queue;
 
     public SwitchRequestTests() => _queue = new SwitchRequestQueue(new EntityStore<SwitchRequest>([]), _driver, _time);
@@ -23,7 +25,7 @@ public sealed class SwitchRequestTests : IDisposable
 
     private async Task<Contract.SwitchesRequestResponse> Request(int input, Id<KvmSwitch>? switchId = null)
     {
-        var handler = new RequestSwitchInputHandler(_switches, new SwitchService(_switches, _observations), _queue);
+        var handler = new RequestSwitchInputHandler(_switches, new SwitchService(_switches, _observations), _reconnects, _queue, _time);
         return await handler.HandleAsync(
             new Contract.SwitchesRequestRequest(switchId ?? Kvm.Id, new Contract.SwitchInput { Input = input }),
             CancellationToken.None);
@@ -111,6 +113,35 @@ public sealed class SwitchRequestTests : IDisposable
         await Assert.That(unavailable.Body.Single().Tags).IsEquivalentTo([tag]);
         await Assert.That(unavailable.Body.Single().Message).IsEqualTo(message);
         await Assert.That(unavailable.RetryAfter).IsEqualTo(retryAfter);
+        await Assert.That(_driver.Presses).IsEmpty();
+    }
+
+    [Test]
+    public async Task Request_StreamEnded_Answers503WithTheSecondsToTheReconnect()
+    {
+        _driver.Unreachable = true;
+        var unknown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _observations.OnUpdated.Subscribe(e =>
+        {
+            if (e.After.State is null)
+            {
+                unknown.TrySetResult();
+            }
+        });
+        using var stop = new CancellationTokenSource();
+        var following = new SwitchMonitor(_switches, _observations, _driver, _reconnects, _time, NullLogger<SwitchMonitor>.Instance)
+            .FollowAsync(Kvm, stop.Token);
+        await unknown.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var first = (Contract.SwitchesRequestResponse.ServiceUnavailable)await Request(2);
+        _time.Advance(TimeSpan.FromSeconds(2));
+        var later = (Contract.SwitchesRequestResponse.ServiceUnavailable)await Request(2);
+        await stop.CancelAsync();
+        await following;
+
+        await Assert.That(first.Body.Single().Tags).IsEquivalentTo(["xiao-unreachable"]);
+        await Assert.That(first.RetryAfter).IsEqualTo(5);
+        await Assert.That(later.RetryAfter).IsEqualTo(3);
         await Assert.That(_driver.Presses).IsEmpty();
     }
 
