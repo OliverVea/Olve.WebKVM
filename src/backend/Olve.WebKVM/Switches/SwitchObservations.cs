@@ -28,6 +28,16 @@ public sealed class SwitchObservations(EntityStore<SwitchObservation, Id<KvmSwit
         previous?.Changed.TrySetResult();
     }
 
+    /// <summary>Drops a removed switch's observation. Its waiters are cancelled by then (the request queue).</summary>
+    public void Forget(Id<KvmSwitch> switchId)
+    {
+        _ = store.Delete(switchId);
+        lock (_lock)
+        {
+            _published.Remove(switchId);
+        }
+    }
+
     /// <summary>The switch's state as last written, its events already out; null while unknown.</summary>
     public KvmState? Latest(Id<KvmSwitch> switchId)
     {

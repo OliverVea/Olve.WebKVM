@@ -1,31 +1,32 @@
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using Olve.Results;
+using Olve.Utilities.Ids;
 using Olve.WebKVM.Switches;
 
 namespace Olve.WebKVM.Drivers;
 
 /// <summary>
-/// A driver with no hardware: each switch is on, its input a number in memory starting at 1. The default
-/// (<c>Kvm:Driver</c>) until <see cref="EspHomeKvmDriver"/> talks to the XIAOs, and what tests switch.
+/// A driver with no hardware: each switch is on, its input a number in memory starting at 1, whatever its address.
+/// Development (<c>appsettings.Development.json</c>) and the tests run it.
 /// </summary>
 public sealed class InMemoryKvmDriver : IKvmDriver
 {
     // One lock for the inputs and the streams: a stream's first state and the changes after it never cross,
     // so a stream sees every change after its first state, in order.
     private readonly Lock _lock = new();
-    private readonly Dictionary<string, int> _inputs = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<Id<KvmSwitch>, int> _inputs = [];
     private readonly List<Subscriber> _subscribers = [];
 
     public Task<Result> SetInputAsync(KvmSwitch kvmSwitch, int input, CancellationToken cancellationToken)
     {
         lock (_lock)
         {
-            _inputs[kvmSwitch.Key] = input;
-            var changed = new KvmStateChanged(StateOf(kvmSwitch.Key));
+            _inputs[kvmSwitch.Id] = input;
+            var changed = new KvmStateChanged(StateOf(kvmSwitch.Id));
             foreach (var subscriber in _subscribers)
             {
-                if (string.Equals(subscriber.Key, kvmSwitch.Key, StringComparison.OrdinalIgnoreCase))
+                if (subscriber.SwitchId == kvmSwitch.Id)
                 {
                     subscriber.Events.Writer.TryWrite(changed);
                 }
@@ -39,7 +40,7 @@ public sealed class InMemoryKvmDriver : IKvmDriver
         KvmSwitch kvmSwitch,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        var subscriber = Subscribe(kvmSwitch.Key);
+        var subscriber = Subscribe(kvmSwitch.Id);
         try
         {
             await foreach (var driverEvent in subscriber.Events.Reader.ReadAllAsync(cancellationToken))
@@ -53,12 +54,12 @@ public sealed class InMemoryKvmDriver : IKvmDriver
         }
     }
 
-    private Subscriber Subscribe(string key)
+    private Subscriber Subscribe(Id<KvmSwitch> switchId)
     {
-        var subscriber = new Subscriber(key, Channel.CreateUnbounded<DriverEvent>(new UnboundedChannelOptions { SingleReader = true }));
+        var subscriber = new Subscriber(switchId, Channel.CreateUnbounded<DriverEvent>(new UnboundedChannelOptions { SingleReader = true }));
         lock (_lock)
         {
-            subscriber.Events.Writer.TryWrite(new KvmStateChanged(StateOf(key)));
+            subscriber.Events.Writer.TryWrite(new KvmStateChanged(StateOf(switchId)));
             _subscribers.Add(subscriber);
         }
 
@@ -74,7 +75,7 @@ public sealed class InMemoryKvmDriver : IKvmDriver
     }
 
     // Under _lock.
-    private KvmState StateOf(string key) => new(KvmPower.On, _inputs.GetValueOrDefault(key, 1));
+    private KvmState StateOf(Id<KvmSwitch> switchId) => new(KvmPower.On, _inputs.GetValueOrDefault(switchId, 1));
 
-    private sealed record Subscriber(string Key, Channel<DriverEvent> Events);
+    private sealed record Subscriber(Id<KvmSwitch> SwitchId, Channel<DriverEvent> Events);
 }

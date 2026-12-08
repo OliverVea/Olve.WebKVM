@@ -8,11 +8,10 @@ cd "$(dirname "$0")/.."
 image="olve-webkvm:api-test"
 key="api-image-test-signing-key-that-is-long-enough"
 docker build -t "$image" .
-# apitest is the one switch the API tests may press (ApiTarget.TestSwitchKey), on the InMemory driver;
-# API_MAY_PRESS=1 lets them.
+# The InMemory driver drives no hardware, so API_MAY_PRESS=1 lets the tests press the switches they create.
 container=$(docker run -d -p 127.0.0.1::5000 -e Host=0.0.0.0 \
   -e Auth__SigningKey="$key" -e Auth__Authority=api-test -e Auth__Audience=api-test \
-  -e Kvm__Driver=InMemory -e "Kvm__Switches__apitest__Name=API test switch" -e Kvm__Switches__apitest__Inputs=4 "$image")
+  -e Kvm__Driver=InMemory "$image")
 trap 'docker rm -f "$container" >/dev/null' EXIT
 url="http://$(docker port "$container" 5000/tcp | head -n1)"
 for _ in $(seq 60); do curl -fs "$url/health" >/dev/null && break || sleep 1; done

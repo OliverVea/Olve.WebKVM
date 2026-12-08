@@ -13,7 +13,9 @@ namespace Olve.WebKVM.UnitTests.Streaming;
 
 public sealed class ChangeEventRegistrationTests : IDisposable
 {
-    private static readonly KvmSwitch Kvm = new(Id.New<KvmSwitch>(), "kvm-1", "HDMI KVM 1", 4);
+    private static readonly KvmSwitch Kvm = TestSwitches.Kvm();
+
+    private readonly EntityStore<KvmSwitch> _switches = new([Kvm]);
 
     private readonly EntityStore<SwitchObservation, Id<KvmSwitch>> _observations = new([]);
     private readonly EntityStore<SwitchRequest> _requests = new([]);
@@ -25,7 +27,7 @@ public sealed class ChangeEventRegistrationTests : IDisposable
 
     public ChangeEventRegistrationTests()
     {
-        _ = new ChangeEventRegistration(new EntityStore<KvmSwitch>([Kvm]), _observations, _requests, _broadcaster).OnStartupAsync(CancellationToken.None);
+        _ = new ChangeEventRegistration(_switches, _observations, _requests, _broadcaster).OnStartupAsync(CancellationToken.None);
         _subscription = _broadcaster.Subscribe(null);
     }
 
@@ -41,11 +43,11 @@ public sealed class ChangeEventRegistrationTests : IDisposable
     private async Task<SwitchRequestQueue> FollowedQueueAsync()
     {
         var observations = new SwitchObservations(_observations);
-        _ = new SwitchMonitor(new EntityStore<KvmSwitch>([Kvm]), observations, _driver, new SwitchReconnects(), _time, NullLogger<SwitchMonitor>.Instance)
+        _ = TestSwitches.Monitor(_switches, observations, _driver, new SwitchReconnects(), _time)
             .FollowAsync(Kvm, _stop.Token);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         await observations.WaitUntilAsync(Kvm.Id, state => state is not null, timeout.Token);
-        return new SwitchRequestQueue(_requests, _driver, observations, _time);
+        return new SwitchRequestQueue(_requests, _switches, _driver, observations, _time);
     }
 
     private static string Describe(Contract.KvmEvent payload) => payload switch
@@ -71,29 +73,80 @@ public sealed class ChangeEventRegistrationTests : IDisposable
     [Test]
     public async Task Observation_PublishesTheFullSwitch_AsGetAnswersIt()
     {
-        _observations.Set(new SwitchObservation(Kvm.Id, new KvmState(KvmPower.On, 2)));
-        _observations.Set(new SwitchObservation(Kvm.Id, null));
+        _observations.Set(new SwitchObservation(Kvm.Id, true, new KvmState(KvmPower.On, 2)));
+        _observations.Set(new SwitchObservation(Kvm.Id, true, null));
+        _observations.Set(SwitchObservation.Unavailable(Kvm.Id));
 
         var events = Drain().Cast<Contract.SwitchStateEvent>().ToList();
 
-        await Assert.That(events.Count).IsEqualTo(2);
+        await Assert.That(events.Count).IsEqualTo(3);
         await Assert.That(events[0].Id).IsEqualTo(Kvm.Id);
         await Assert.That(events[0].Name).IsEqualTo("HDMI KVM 1");
         await Assert.That(events[0].InputCount).IsEqualTo(4);
+        await Assert.That(events[0].Address).IsEqualTo("http://kvm-1.invalid");
+        await Assert.That(events[0].ReadsState).IsTrue();
         await Assert.That(events[0].State).IsEqualTo(Contract.SwitchState.On);
         await Assert.That(events[0].ActiveInput).IsEqualTo(2);
         await Assert.That(events[1].State).IsEqualTo(Contract.SwitchState.Unknown);
         await Assert.That(events[1].ActiveInput).IsNull();
+        await Assert.That(events[2].State).IsEqualTo(Contract.SwitchState.Unavailable);
         await Assert.That(Json(events[0])).StartsWith($$"""{"type":"switch.state","id":"{{Kvm.Id.Value.Value}}","key":"kvm-1",""");
+    }
+
+    [Test]
+    public async Task SwitchAdded_PublishesItUnavailable()
+    {
+        var added = TestSwitches.Kvm("kvm-2");
+
+        _switches.Set(added);
+
+        var published = (Contract.SwitchStateEvent)Drain().Single();
+        await Assert.That(published.Id).IsEqualTo(added.Id);
+        await Assert.That(published.Key).IsEqualTo("kvm-2");
+        await Assert.That(published.State).IsEqualTo(Contract.SwitchState.Unavailable);
+    }
+
+    [Test]
+    public async Task SwitchChanged_KeepsWhatWasObserved_UntilItsAddressChanges()
+    {
+        _observations.Set(new SwitchObservation(Kvm.Id, true, new KvmState(KvmPower.On, 2)));
+        Drain();
+
+        _switches.Set(Kvm with { Name = "Renamed" });
+        _switches.Set(Kvm with { Name = "Renamed", Address = new Uri("http://kvm-1b.invalid") });
+
+        await Assert.That(Drain().Cast<Contract.SwitchStateEvent>().Select(e => $"{e.Name} {e.Address} {e.State} {e.ActiveInput}")).IsEquivalentTo(
+            ["Renamed http://kvm-1.invalid On 2", "Renamed http://kvm-1b.invalid Unavailable "],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task SwitchRemoved_FailsItsRequests_ThenPublishesSwitchRemoved()
+    {
+        using var queue = await FollowedQueueAsync();
+        _driver.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ = queue.Accept(Kvm, 3);
+        await _driver.PressStarted.Task;
+        Drain();
+
+        _ = new SwitchCatalog(_switches, queue).Remove(Kvm.Id);
+        _driver.Gate.SetResult();
+        await queue.IdleAsync(Kvm.Id);
+
+        var events = Drain();
+        await Assert.That(events.Select(Describe)).IsEquivalentTo(
+            ["switch-request Failed", nameof(Contract.SwitchRemovedEvent)],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(Json(events[1])).IsEqualTo($$"""{"type":"switch.removed","id":"{{Kvm.Id.Value.Value}}","key":"kvm-1"}""");
     }
 
     [Test]
     public async Task UnchangedObservation_PublishesNothing()
     {
-        _observations.Set(new SwitchObservation(Kvm.Id, new KvmState(KvmPower.On, 2)));
+        _observations.Set(new SwitchObservation(Kvm.Id, true, new KvmState(KvmPower.On, 2)));
         Drain();
 
-        _observations.Set(new SwitchObservation(Kvm.Id, new KvmState(KvmPower.On, 2)));
+        _observations.Set(new SwitchObservation(Kvm.Id, true, new KvmState(KvmPower.On, 2)));
 
         await Assert.That(Drain()).IsEmpty();
     }

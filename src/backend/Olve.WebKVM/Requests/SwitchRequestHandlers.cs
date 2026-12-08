@@ -32,9 +32,9 @@ internal static class SwitchRequestMapping
 }
 
 /// <summary>
-/// Accepts a request to change input: 202 with its location whatever the switch is doing, once the
-/// switch exists, has the input and is observed on (<see cref="SwitchService"/>, never a live read). Nothing is
-/// created otherwise.
+/// Accepts a request to change input: 202 with its location whatever the switch is doing, once the switch exists,
+/// has the input and can take it: observed on (<see cref="SwitchService"/>, never a live read) or, for a switch that
+/// doesn't report its state, connected to its XIAO. Nothing is created otherwise.
 /// </summary>
 [OperationHandler]
 public sealed class RequestSwitchInputHandler(
@@ -72,14 +72,26 @@ public sealed class RequestSwitchInputHandler(
             $"/api/switch-requests/{accepted.Id.Value.Value}");
     }
 
-    private Contract.SwitchesRequestResponse.ServiceUnavailable? Unavailable(SwitchReading reading) =>
-        reading.State?.Power switch
+    private Contract.SwitchesRequestResponse.ServiceUnavailable? Unavailable(SwitchReading reading)
+    {
+        if (!reading.Connected)
         {
-            null => Answer(new ResultProblem("The XIAO of switch '{0}' is not answering.", reading.Switch.Key)
+            return NotAnswering(reading.Switch);
+        }
+
+        // A switch that doesn't report its state is unknown by design: connected is all it can show.
+        if (!reading.Switch.ReadsState)
+        {
+            return null;
+        }
+
+        return reading.State?.Power switch
+        {
+            null => Answer(new ResultProblem("The XIAO of switch '{0}' has not reported the switch's state.", reading.Switch.Key)
             {
                 Tags = ["xiao-unreachable"],
                 IsRetryable = true,
-            }, SecondsToReconnect(reading.Switch.Id)),
+            }, null),
             KvmPower.Off => Answer(new ResultProblem("Switch '{0}' is off.", reading.Switch.Key) { Tags = ["kvm-off"] }, null),
             KvmPower.Starting => Answer(new ResultProblem("Switch '{0}' is starting.", reading.Switch.Key)
             {
@@ -88,6 +100,14 @@ public sealed class RequestSwitchInputHandler(
             }, StartingRetryAfterSeconds),
             _ => null,
         };
+    }
+
+    private Contract.SwitchesRequestResponse.ServiceUnavailable NotAnswering(KvmSwitch kvmSwitch) =>
+        Answer(new ResultProblem("The XIAO of switch '{0}' is not answering.", kvmSwitch.Key)
+        {
+            Tags = ["xiao-unreachable"],
+            IsRetryable = true,
+        }, SecondsToReconnect(kvmSwitch.Id));
 
     // Rounded up and at least 1; null before the first report or while a connect attempt is under way.
     private int? SecondsToReconnect(Id<KvmSwitch> switchId) =>

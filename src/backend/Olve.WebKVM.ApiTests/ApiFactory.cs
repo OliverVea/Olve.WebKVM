@@ -29,10 +29,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("Auth:Authority", Tokens.Issuer);
         builder.UseSetting("Auth:Audience", Tokens.Audience);
 
-        // The one switch the press tests may press (ApiTarget.TestSwitchKey), on the InMemory driver.
+        // No hardware: the tests create the switches they press (TestSwitch).
         builder.UseSetting("Kvm:Driver", "InMemory");
-        builder.UseSetting($"Kvm:Switches:{ApiTarget.TestSwitchKey}:Name", "API test switch");
-        builder.UseSetting($"Kvm:Switches:{ApiTarget.TestSwitchKey}:Inputs", "4");
     }
 
     public override async ValueTask DisposeAsync()

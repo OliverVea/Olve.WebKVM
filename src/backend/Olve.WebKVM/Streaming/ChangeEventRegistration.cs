@@ -7,11 +7,12 @@ using Olve.WebKVM.Switches;
 namespace Olve.WebKVM.Streaming;
 
 /// <summary>
-/// Store changes become <c>/api/events</c>: the one place events are published (handlers never publish). An
-/// observation added or changed becomes <c>switch.state</c> with the full switch; a request added or changed
-/// becomes <c>switch-request</c> with the full request. Payloads come from the change itself, never from a
-/// re-read, so events go out in the order the stores changed. Deletions (a request past its retention) are not
-/// events.
+/// Store changes become <c>/api/events</c>: the one place events are published (handlers never publish). A switch
+/// added or changed, or its observation added or changed, becomes <c>switch.state</c> with the full switch; a switch
+/// removed becomes <c>switch.removed</c>; a request added or changed becomes <c>switch-request</c> with the full
+/// request. Payloads come from the change itself, a changed switch with what was last observed of it (unavailable
+/// once its address or <c>readsState</c> changed), so events go out in the order the stores changed. Other deletions
+/// (a request past its retention, a removed switch's observation) are not events.
 /// </summary>
 public sealed class ChangeEventRegistration(
     EntityStore<KvmSwitch> switches,
@@ -19,11 +20,14 @@ public sealed class ChangeEventRegistration(
     EntityStore<SwitchRequest> requests,
     ChangeBroadcaster broadcaster) : IAsyncOnStartup
 {
-    /// <summary>After the seeder (0), before the monitor (2) writes the first observation.</summary>
+    /// <summary>Before the monitor (2) follows a switch and writes its first observation.</summary>
     public int Priority => 1;
 
     public Task OnStartupAsync(CancellationToken cancellationToken)
     {
+        switches.OnAdded.Subscribe(e => broadcaster.Publish(new SwitchReading(e.Entity, false, null).ToEvent()));
+        switches.OnUpdated.Subscribe(e => broadcaster.Publish(Reading(e.Before, e.After).ToEvent()));
+        switches.OnDeleted.Subscribe(e => broadcaster.Publish(new Contract.SwitchRemovedEvent { Id = e.Entity.Id, Key = e.Entity.Key }));
         observations.OnAdded.Subscribe(e => Publish(e.Entity));
         observations.OnUpdated.Subscribe(e => Publish(e.After));
         requests.OnAdded.Subscribe(e => broadcaster.Publish(e.Entity.ToEvent()));
@@ -31,11 +35,16 @@ public sealed class ChangeEventRegistration(
         return Task.CompletedTask;
     }
 
+    private SwitchReading Reading(KvmSwitch before, KvmSwitch after) =>
+        before.SameLink(after) && observations.TryGet(after.Id, out var observed) && observed is not null
+            ? new SwitchReading(after, observed.Connected, observed.State)
+            : new SwitchReading(after, false, null);
+
     private void Publish(SwitchObservation observation)
     {
         if (switches.TryGet(observation.Id, out var kvmSwitch) && kvmSwitch is not null)
         {
-            broadcaster.Publish(new SwitchReading(kvmSwitch, observation.State).ToEvent());
+            broadcaster.Publish(new SwitchReading(kvmSwitch, observation.Connected, observation.State).ToEvent());
         }
     }
 }
@@ -52,6 +61,8 @@ internal static class LiveEvents
             Key = body.Key,
             Name = body.Name,
             InputCount = body.InputCount,
+            Address = body.Address,
+            ReadsState = body.ReadsState,
             State = body.State,
             ActiveInput = body.ActiveInput,
         };

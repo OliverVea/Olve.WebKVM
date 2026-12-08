@@ -9,13 +9,13 @@ namespace Olve.WebKVM.Drivers;
 
 /// <summary>
 /// The XIAO ESP32C3s running ESPHome inside the switches, through each one's web server (<c>web_server</c> version 3)
-/// at <c>Kvm:Switches:&lt;key&gt;:Address</c>, with the Basic auth in <c>Kvm:EspHome</c>. One long-lived
+/// at the switch's <see cref="KvmSwitch.Address"/>, with the Basic auth in <c>Kvm:EspHome</c>. One long-lived
 /// <c>GET /events</c> per switch brings its state (the "Active input" sensor) and its log (<see cref="EspHomeEvents"/>);
 /// a press is <c>POST /button/Input%20N/press</c>. A stream ends when the XIAO stops answering or sends nothing for
 /// <see cref="IdleTimeout"/>; <see cref="SwitchMonitor"/> reconnects.
 /// </summary>
 public sealed class EspHomeKvmDriver(
-    KvmSettings settings,
+    EspHomeCredentials credentials,
     HttpMessageHandler handler,
     TimeProvider time,
     ILogger<EspHomeKvmDriver> logger) : IKvmDriver, IDisposable
@@ -36,13 +36,8 @@ public sealed class EspHomeKvmDriver(
 
     public async Task<Result> SetInputAsync(KvmSwitch kvmSwitch, int input, CancellationToken cancellationToken)
     {
-        if (AddressOf(kvmSwitch) is not { } address)
-        {
-            return NoAddress(kvmSwitch);
-        }
-
         // The web server wants a Content-Length on a POST, so an empty body rather than none.
-        using var request = Request(HttpMethod.Post, address, $"button/Input%20{input}/press");
+        using var request = Request(HttpMethod.Post, AddressOf(kvmSwitch), $"button/Input%20{input}/press");
         request.Content = new ByteArrayContent([]);
         try
         {
@@ -65,7 +60,7 @@ public sealed class EspHomeKvmDriver(
         KvmSwitch kvmSwitch,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        var address = AddressOf(kvmSwitch) ?? throw new InvalidOperationException(NoAddress(kvmSwitch).FormattedMessage);
+        var address = AddressOf(kvmSwitch);
 
         // Restarted on every event: the stream ends after IdleTimeout without one, pings included.
         using var idle = new CancellationTokenSource(IdleTimeout, time);
@@ -73,7 +68,7 @@ public sealed class EspHomeKvmDriver(
         using var response = await ConnectAsync(kvmSwitch, address, linked.Token, cancellationToken);
         await using var body = await response.Content.ReadAsStreamAsync(linked.Token);
         await using var items = SseParser.Create(body).EnumerateAsync(linked.Token).GetAsyncEnumerator(linked.Token);
-        var events = new EspHomeEvents(kvmSwitch.Key, logger);
+        var events = new EspHomeEvents(kvmSwitch.Key, kvmSwitch.ReadsState, logger);
         while (await NextAsync(items, kvmSwitch, cancellationToken) is { } item)
         {
             idle.CancelAfter(IdleTimeout);
@@ -132,14 +127,9 @@ public sealed class EspHomeKvmDriver(
     }
 
     private HttpRequestMessage Request(HttpMethod method, Uri address, string path) =>
-        new(method, new Uri(address, path)) { Headers = { Authorization = settings.EspHome?.Header() } };
+        new(method, new Uri(address, path)) { Headers = { Authorization = credentials.Header() } };
 
     // With a trailing slash, so a relative path lands under it.
-    private Uri? AddressOf(KvmSwitch kvmSwitch) =>
-        settings.Find(kvmSwitch.Key)?.Address is { } address
-            ? address.AbsolutePath.EndsWith('/') ? address : new Uri($"{address.AbsoluteUri}/")
-            : null;
-
-    private static ResultProblem NoAddress(KvmSwitch kvmSwitch) =>
-        new("Switch '{0}' has no address (Kvm:Switches:{0}:Address).", kvmSwitch.Key);
+    private static Uri AddressOf(KvmSwitch kvmSwitch) =>
+        kvmSwitch.Address.AbsolutePath.EndsWith('/') ? kvmSwitch.Address : new Uri($"{kvmSwitch.Address.AbsoluteUri}/");
 }

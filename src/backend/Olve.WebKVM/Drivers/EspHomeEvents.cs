@@ -14,9 +14,10 @@ namespace Olve.WebKVM.Drivers;
 /// <item><c>log</c>: one line of the XIAO's own log, ANSI-coloured (<c>[I][kvm:123]: KVM on, input 4</c>). Only
 /// tag <c>kvm</c> is passed on: its one-liners on power, input changes and presses.</item>
 /// </list>
-/// A XIAO without "Active input" (firmware that does not read JP1) reports no state, so its switch stays unknown.
+/// A XIAO without "Active input" (firmware that does not read JP1) reports no state, so its switch stays unknown; that
+/// is logged once for a switch set to report its state (<c>readsState</c>).
 /// </summary>
-internal sealed partial class EspHomeEvents(string switchKey, ILogger logger)
+internal sealed partial class EspHomeEvents(string switchKey, bool readsState, ILogger logger)
 {
     /// <summary>The JP1 state sensor (<c>common/kvm-jp1-state.yaml</c>).</summary>
     public const string ActiveInputId = "text_sensor/Active input";
@@ -48,11 +49,11 @@ internal sealed partial class EspHomeEvents(string switchKey, ILogger logger)
         }
 
         // By the first 10 s ping the connect listing is long done: without "Active input" by then, there is none.
-        if (!_reportsState && !_toldNoState)
+        if (readsState && !_reportsState && !_toldNoState)
         {
             _toldNoState = true;
-            logger.LogInformation(
-                "Switch {Key} has no 'Active input' sensor (its firmware does not read JP1): it reads unknown.",
+            logger.LogWarning(
+                "Switch {Key} is set to report its state but its XIAO has no 'Active input' sensor (its firmware does not read JP1): it reads unknown.",
                 switchKey);
         }
 

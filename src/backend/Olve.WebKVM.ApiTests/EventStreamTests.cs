@@ -4,9 +4,9 @@ using System.Text.Json;
 
 namespace Olve.WebKVM.ApiTests;
 
-// Connecting is safe against any target. Only the two request tests use a switch, and only the reserved
-// ApiTarget.TestSwitchKey switch, one at a time: they run in process (InMemory driver) or where the target
-// opts in with API_MAY_PRESS=1 (tools/api-image.sh), and skip everywhere else.
+// Connecting is safe against any target, and so is removing a switch the test created. The request tests press
+// only a switch they created (TestSwitch): they run in process (InMemory driver) or where the target opts in with
+// API_MAY_PRESS=1 because it drives no hardware (tools/api-image.sh), and skip everywhere else.
 [ClassDataSource<ApiTarget>(Shared = SharedType.PerTestSession)]
 public class EventStreamTests(ApiTarget target)
 {
@@ -56,18 +56,17 @@ public class EventStreamTests(ApiTarget target)
     }
 
     [Test]
-    [NotInParallel(ApiTarget.TestSwitchKey)]
     public async Task RequestInput_StreamsPendingPressing_ThenTheNewInput_ThenDone()
     {
-        Skip.Unless(target.MayPress,
-            $"Presses the '{ApiTarget.TestSwitchKey}' switch: runs in process, or with {ApiTarget.MayPressVariable}=1.");
+        Skip.Unless(target.MayPress, $"Presses a switch: runs in process, or with {ApiTarget.MayPressVariable}=1.");
         using var client = target.CreateAuthenticatedClient();
+        await using var created = await TestSwitch.CreateAsync(client);
         using var timeout = new CancellationTokenSource(Deadline);
         using var response = await client.GetAsync("/api/events", HttpCompletionOption.ResponseHeadersRead, timeout.Token);
         using var events = new SseReader(await response.Content.ReadAsStreamAsync(timeout.Token));
         await Assert.That((await events.NextAsync(timeout.Token)).Type).IsEqualTo("hello");
 
-        var testSwitch = await WaitUntilOnAsync(client, events, timeout.Token);
+        var testSwitch = await WaitUntilAsync(client, events, created.Id, "on", timeout.Token);
         var input = testSwitch.ActiveInput == 1 ? 2 : 1;
         using var posted = await client.PostJsonAsync($"/api/switches/{testSwitch.Id}/requests", new { input });
         await Assert.That(posted.StatusCode).IsEqualTo(HttpStatusCode.Accepted);
@@ -96,18 +95,17 @@ public class EventStreamTests(ApiTarget target)
     }
 
     [Test]
-    [NotInParallel(ApiTarget.TestSwitchKey)]
     public async Task RequestCurrentInput_StreamsPendingThenDone_AndNeverPressing()
     {
-        Skip.Unless(target.MayPress,
-            $"Requests the '{ApiTarget.TestSwitchKey}' switch: runs in process, or with {ApiTarget.MayPressVariable}=1.");
+        Skip.Unless(target.MayPress, $"Requests a switch: runs in process, or with {ApiTarget.MayPressVariable}=1.");
         using var client = target.CreateAuthenticatedClient();
+        await using var created = await TestSwitch.CreateAsync(client);
         using var timeout = new CancellationTokenSource(Deadline);
         using var response = await client.GetAsync("/api/events", HttpCompletionOption.ResponseHeadersRead, timeout.Token);
         using var events = new SseReader(await response.Content.ReadAsStreamAsync(timeout.Token));
         await Assert.That((await events.NextAsync(timeout.Token)).Type).IsEqualTo("hello");
 
-        var testSwitch = await WaitUntilOnAsync(client, events, timeout.Token);
+        var testSwitch = await WaitUntilAsync(client, events, created.Id, "on", timeout.Token);
         using var posted = await client.PostJsonAsync($"/api/switches/{testSwitch.Id}/requests", new { input = testSwitch.ActiveInput });
         await Assert.That(posted.StatusCode).IsEqualTo(HttpStatusCode.Accepted);
         var requestId = (await posted.ReadAsync<SwitchRequestReceiptBody>()).RequestId;
@@ -125,14 +123,67 @@ public class EventStreamTests(ApiTarget target)
         await Assert.That(statuses).IsEquivalentTo(["pending", "done"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
-    // The test switch as soon as it reads on: GET it, else wait for its switch.state. The stream is open
-    // first, so a change between the two still arrives.
-    private static async Task<SwitchBody> WaitUntilOnAsync(HttpClient client, SseReader events, CancellationToken cancellationToken)
+    [Test]
+    public async Task RequestInput_SwitchThatDoesNotReportItsState_IsDoneOnceItsXiaoTookThePress()
     {
-        using var listed = await client.GetAsync("/api/switches", cancellationToken);
-        if ((await listed.ReadAsync<IReadOnlyList<SwitchBody>>()).FirstOrDefault(IsTestSwitchOn) is { } on)
+        Skip.Unless(target.MayPress, $"Presses a switch: runs in process, or with {ApiTarget.MayPressVariable}=1.");
+        using var client = target.CreateAuthenticatedClient();
+        await using var created = await TestSwitch.CreateAsync(client, readsState: false);
+        using var timeout = new CancellationTokenSource(Deadline);
+        using var response = await client.GetAsync("/api/events", HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        using var events = new SseReader(await response.Content.ReadAsStreamAsync(timeout.Token));
+        await Assert.That((await events.NextAsync(timeout.Token)).Type).IsEqualTo("hello");
+
+        var testSwitch = await WaitUntilAsync(client, events, created.Id, "unknown", timeout.Token);
+        using var posted = await client.PostJsonAsync($"/api/switches/{testSwitch.Id}/requests", new { input = 2 });
+        await Assert.That(posted.StatusCode).IsEqualTo(HttpStatusCode.Accepted);
+        var requestId = (await posted.ReadAsync<SwitchRequestReceiptBody>()).RequestId;
+
+        var statuses = new List<string>();
+        while (statuses.LastOrDefault() is not ("done" or "failed" or "superseded"))
         {
-            return on;
+            var next = await events.NextAsync(timeout.Token);
+            if (next.Type == "switch-request" && next.Read<SwitchRequestBody>() is { } changed && changed.RequestId == requestId)
+            {
+                statuses.Add(changed.Status);
+            }
+        }
+
+        await Assert.That(statuses).IsEquivalentTo(["pending", "pressing", "done"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task DeleteSwitch_StreamsSwitchRemoved()
+    {
+        using var client = target.CreateAuthenticatedClient();
+        await using var created = await TestSwitch.CreateAsync(client);
+        using var timeout = new CancellationTokenSource(Deadline);
+        using var response = await client.GetAsync("/api/events", HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        using var events = new SseReader(await response.Content.ReadAsStreamAsync(timeout.Token));
+        await Assert.That((await events.NextAsync(timeout.Token)).Type).IsEqualTo("hello");
+
+        using var deleted = await client.DeleteAsync($"/api/switches/{created.Id}", timeout.Token);
+        await Assert.That(deleted.StatusCode).IsEqualTo(HttpStatusCode.NoContent);
+
+        while (true)
+        {
+            var next = await events.NextAsync(timeout.Token);
+            if (next.Type == "switch.removed" && next.Read<SwitchRemovedBody>() is { } removed && removed.Id == created.Id)
+            {
+                await Assert.That(removed.Key).IsEqualTo(created.Key);
+                return;
+            }
+        }
+    }
+
+    // The switch as soon as it reads the state: GET it, else wait for its switch.state. The stream is open
+    // first, so a change between the two still arrives.
+    private static async Task<SwitchBody> WaitUntilAsync(HttpClient client, SseReader events, Guid id, string state, CancellationToken cancellationToken)
+    {
+        using var got = await client.GetAsync($"/api/switches/{id}", cancellationToken);
+        if (await got.ReadAsync<SwitchBody>() is { } current && current.State == state)
+        {
+            return current;
         }
 
         try
@@ -140,19 +191,17 @@ public class EventStreamTests(ApiTarget target)
             while (true)
             {
                 var next = await events.NextAsync(cancellationToken);
-                if (next.Type == "switch.state" && next.Read<SwitchBody>() is { } state && IsTestSwitchOn(state))
+                if (next.Type == "switch.state" && next.Read<SwitchBody>() is { } changed && changed.Id == id && changed.State == state)
                 {
-                    return state;
+                    return changed;
                 }
             }
         }
         catch (OperationCanceledException)
         {
-            throw new TimeoutException($"Switch '{ApiTarget.TestSwitchKey}' never read on: is it configured on the target?");
+            throw new TimeoutException($"Switch {id} never read {state}.");
         }
     }
-
-    private static bool IsTestSwitchOn(SwitchBody kvmSwitch) => kvmSwitch.Key == ApiTarget.TestSwitchKey && kvmSwitch.State == "on";
 
     private sealed record SseEvent(string Type, string? Id, JsonElement Data)
     {

@@ -24,11 +24,8 @@ public sealed class ApiTarget : IAsyncInitializer, IAsyncDisposable
     public const string TokenVariable = "API_TOKEN";
     public const string MayPressVariable = "API_MAY_PRESS";
 
-    /// <summary>
-    /// The only switch a test may press. Configured by <see cref="ApiFactory"/> and <c>tools/api-image.sh</c> (both
-    /// InMemory), never in appsettings or on a deployment.
-    /// </summary>
-    public const string TestSwitchKey = "apitest";
+    /// <summary>The key prefix of the switches the tests create (<see cref="TestSwitch"/>) and delete again.</summary>
+    public const string TestSwitchKeyPrefix = "apitest-";
 
     private readonly Uri? _baseUrl = Environment.GetEnvironmentVariable(BaseUrlVariable) is { Length: > 0 } url ? new Uri(url) : null;
     private readonly string? _token = Environment.GetEnvironmentVariable(BaseUrlVariable) is { Length: > 0 }
@@ -38,7 +35,10 @@ public sealed class ApiTarget : IAsyncInitializer, IAsyncDisposable
 
     public bool IsInProcess => _baseUrl is null;
 
-    /// <summary>Whether tests may press <see cref="TestSwitchKey"/>: in process, or when the target opts in with <c>API_MAY_PRESS=1</c>.</summary>
+    /// <summary>
+    /// Whether tests may press the switches they created: in process, or when the target opts in with
+    /// <c>API_MAY_PRESS=1</c> because it drives no hardware (the InMemory driver, as <c>tools/api-image.sh</c> runs it).
+    /// </summary>
     public bool MayPress => IsInProcess || Environment.GetEnvironmentVariable(MayPressVariable) == "1";
 
     /// <summary>The token settings, or null in base-URL mode when the environment doesn't provide them.</summary>

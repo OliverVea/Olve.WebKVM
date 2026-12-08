@@ -14,18 +14,19 @@ public static class KvmServices
     private const string SnapshotKey = "switches.json";
 
     /// <summary>
-    /// The switches from <c>Kvm:Switches</c>, the driver <c>Kvm:Driver</c> names, the switch store, the monitor
-    /// that keeps their observed state and the request queue.
+    /// The driver <c>Kvm:Driver</c> names, the switch store (persisted) and the catalog that writes it, the monitor
+    /// that keeps the switches' observed state and the request queue.
     /// </summary>
     public static void AddKvmServices(this IServiceCollection services, IConfiguration configuration, StorageMode storage)
     {
         var settings = KvmConfiguration.Read(configuration);
         services.AddSingleton(settings);
         services.AddSingleton(new EntityStore<KvmSwitch>([]));
-        services.AddSingleton<IAsyncOnStartup, KvmSwitchSeeder>();
+        services.AddSingleton<SwitchCatalog>();
+        services.AddSingleton<SwitchCreateReplays>();
         services.AddSingleton<SwitchService>();
 
-        // Observed state is memory only: every switch is unknown after a restart until its XIAO reports.
+        // Observed state is memory only: every switch is unavailable after a restart until its XIAO connects.
         services.AddSingleton(new EntityStore<SwitchObservation, Id<KvmSwitch>>([]));
         services.AddSingleton<SwitchObservations>();
         services.AddSingleton<SwitchReconnects>();
@@ -36,10 +37,10 @@ public static class KvmServices
         services.AddSingleton(new EntityStore<SwitchRequest>([]));
         services.AddSingleton<SwitchRequestQueue>();
 
-        if (settings.Driver == KvmDriverKind.EspHome)
+        if (settings.EspHome is { } credentials)
         {
             services.AddSingleton<IKvmDriver>(provider => new EspHomeKvmDriver(
-                settings,
+                credentials,
                 EspHomeKvmDriver.CreateHandler(),
                 provider.GetRequiredService<TimeProvider>(),
                 provider.GetRequiredService<ILogger<EspHomeKvmDriver>>()));

@@ -9,7 +9,7 @@ src/
 ├── backend/
 │   ├── Olve.WebKVM/              The server (minimal API on the generated surface, Native AOT)
 │   │   ├── Configuration/              Host, logging, auth, telemetry, API wiring, the error writer
-│   │   ├── Switches/                   The configured switches (Kvm:Switches), their observed state (SwitchMonitor) and endpoints
+│   │   ├── Switches/                   The switches (runtime configuration through the API, persisted), their observed state (SwitchMonitor) and endpoints
 │   │   ├── Requests/                   Switch requests: accepted (202), pressed one at a time per switch, in memory
 │   │   ├── Drivers/                    IKvmDriver, the XIAO link: in-memory, and ESPHome (the XIAOs' web servers)
 │   │   ├── Streaming/                  GET /api/events: the broadcaster and the store-change registration that feeds it
@@ -45,6 +45,10 @@ Against the real XIAOs, run with `--Kvm:Driver EspHome` and their web server cre
 `src/backend/Olve.WebKVM`): the same pair as the firmware's `web_server` `auth`. Mind what a request
 does there: it presses a real switch's button.
 
+Switches are runtime configuration, never appsettings: add each through the API (`POST /api/switches` with
+`key`, `name`, `inputCount`, the XIAO's `address` and `readsState`), change it with `PUT`, remove it with
+`DELETE`. A new instance has none.
+
 `git config core.hooksPath .githooks` runs `tools/check.sh --hook` before every push; Claude Code runs it
 from the `PreToolUse` hook in `.claude/settings.json`. The hook checks only what changed against the
 upstream branch (`--changed`): a docs-only push checks nothing, a backend-only push skips the frontend.
@@ -73,39 +77,43 @@ Sources, highest first: command-line args (`--Port 9090`), user secrets (`dotnet
 | `OpenTelemetry:Headers` | — | OTLP headers, `k1=v1,k2=v2`, e.g. a backend's API key |
 | `Storage:Mode` | `Ephemeral` | `Ephemeral` (in-memory) or `Persistent` (snapshot to disk) |
 | `Storage:Directory` | `data` | Directory for `Persistent` snapshots |
-| `Kvm:Driver` | `EspHome` | `EspHome` (the XIAOs' ESPHome web servers) or `InMemory` (no hardware: `appsettings.Development.json` and the tests). EspHome never falls back: a switch without an address, or no credentials, stops startup |
-| `Kvm:EspHome:Username`, `Kvm:EspHome:Password` | — | The XIAOs' web server Basic auth, one pair for all; user secrets locally, the chart's Secret deployed. Required by `EspHome` |
-| `Kvm:Switches:<key>:Name` | `<key>` | The switch's display name |
-| `Kvm:Switches:<key>:Inputs` | `4` | The switch's input count, 1 to 4 |
-| `Kvm:Switches:<key>:Address` | — | The XIAO's ESPHome web server, e.g. `http://kvm-poc.local`. Required by `EspHome`; `appsettings.json` has the fleet's mDNS names |
+| `Kvm:Driver` | `EspHome` | `EspHome` (the XIAOs' ESPHome web servers) or `InMemory` (no hardware: `appsettings.Development.json` and the tests). EspHome never falls back: without its credentials, startup stops |
+| `Kvm:EspHome:Username`, `Kvm:EspHome:Password` | — | The XIAOs' web server Basic auth, one pair for all and never in the API; user secrets locally, the chart's Secret deployed. Required by `EspHome` |
 
 **Telemetry.** Deployed, the app writes JSON log lines to stdout and the homelab's node collector ships
 them to OpenObserve; the app holds no telemetry credentials. OTLP export is off by default; the chart's
 `telemetry` value turns it on (`exporter: otlp`, `endpoint`, `protocol`, and `headers` from a Secret).
 
-**Persistence.** The switches are an in-memory `EntityStore`. `Storage:Mode=Persistent` loads it on
-startup and saves a debounced JSON snapshot to `Storage:Directory` (`FileSnapshotStore`,
-wired in `Stores/StorageServices.cs`). Everything sits behind the `ISnapshotStore` seam (`Stores/`), so
-moving to S3 or a database is a swap at registration. A switch keeps its id across restarts by its
-`Kvm:Switches` key. A switch's observed state and the switch requests are never persisted: after a
-restart a switch is `unknown` until its XIAO reports, and no press survives.
+**Persistence.** The switches are an in-memory `EntityStore` that only `SwitchCatalog` writes (the
+switch API), so keys stay unique. `Storage:Mode=Persistent` loads it on startup and saves a debounced JSON
+snapshot (`switches.json`) to `Storage:Directory` (`FileSnapshotStore`, wired in `Stores/StorageServices.cs`).
+Everything sits behind the `ISnapshotStore` seam (`Stores/`), so moving to S3 or a database is a swap at
+registration. With `Ephemeral`, the switches are gone after a restart. A switch's observed state, the switch
+requests and the create retries (`Idempotency-Key`) are never persisted: after a restart a switch is
+`unavailable` until its XIAO connects, and no press survives.
 
 **Observed state and live events.** `SwitchMonitor` follows each switch's driver event stream (its current
-state first, then each change) into an in-memory observation store, and marks the switch `unknown` when
-the stream ends. It is the one place that reconnects: after 5 s, doubled for each further attempt that brings
-nothing, up to 30 s. `GET /api/switches` and the 503 check read that store; nothing
-reads a XIAO on a request. Handlers never publish events: `ChangeEventRegistration` maps the observation and
-request stores' changes to `switch.state` and `switch-request`, and `ChangeBroadcaster` fans them out to
-`GET /api/events` (ids `<epoch>-<seq>`, no replay, `resync` for a `Last-Event-ID` it can't vouch for, a
-client 256 events behind disconnected). Startup order: the seeder, the registration, then the monitor.
+state first, then each change) into an in-memory observation store: a switch is `unavailable` while the
+service isn't connected to its XIAO, and `unknown` while connected without a state (always, for a switch with
+`readsState: false`). It follows a switch added later, follows again when a switch's `address` or `readsState`
+changes (unavailable meanwhile), and stops when one is removed. It is the one place that reconnects: after
+5 s, doubled for each further attempt that brings nothing, up to 30 s. `GET /api/switches` and the 503 check
+read that store; nothing reads a XIAO on a request. Handlers never publish events: `ChangeEventRegistration`
+maps the switch, observation and request stores' changes to `switch.state`, `switch.removed` and
+`switch-request`, and `ChangeBroadcaster` fans them out to `GET /api/events` (ids `<epoch>-<seq>`, no replay,
+`resync` for a `Last-Event-ID` it can't vouch for, a client 256 events behind disconnected). Removing a switch
+fails its waiting and pressing requests (`switch-removed`) before its `switch.removed`. Startup order: the
+registration, then the monitor.
 
-**The ESPHome driver.** One `GET /events` per switch on its XIAO's web server (`web_server` version 3,
-`System.Net.ServerSentEvents`), with Basic auth from `Kvm:EspHome`. The "Active input" text sensor
-(`common/kvm-jp1-state.yaml`: `starting`, `off`, `1` to `4`) is the switch's state; a XIAO without it (firmware
-that doesn't read JP1 yet, e.g. the switch package alone) reports none, so its switch reads `unknown` and a
-request for it answers 503 `xiao-unreachable`. Log lines tagged `kvm` and the "KVM log" serial chunks become
-`KvmLogLine`s, which the monitor ignores for now. A press is `POST /button/Input%20N/press`. A stream that
-sends nothing for 30 s (the XIAO pings every 10 s) ends, and the switch reads `unknown` until it reconnects.
+**The ESPHome driver.** One `GET /events` per switch on its XIAO's web server at the switch's `address`
+(`web_server` version 3, `System.Net.ServerSentEvents`), with Basic auth from `Kvm:EspHome`. The "Active
+input" text sensor (`common/kvm-jp1-state.yaml`: `starting`, `off`, `1` to `4`) is the switch's state; a XIAO
+without it (firmware that doesn't read JP1 yet, e.g. the switch package alone) reports none, so its switch
+reads `unknown`. Give such a switch `readsState: false`: its requests are done once the XIAO took the press.
+With `readsState: true` and no state yet, a request answers 503 `xiao-unreachable`. Log lines tagged `kvm` and
+the "KVM log" serial chunks become `KvmLogLine`s, which the monitor ignores for now. A press is
+`POST /button/Input%20N/press`. A stream that sends nothing for 30 s (the XIAO pings every 10 s) ends, and the
+switch reads `unavailable` until it reconnects.
 
 ## The contract
 
@@ -175,11 +183,12 @@ unit tests only). The API tests (`ApiTarget`) run against any server when `API_B
 authenticated tests send `API_TOKEN`, or mint one from `API_SIGNING_KEY`, `API_ISSUER` and
 `API_AUDIENCE`; with neither, they skip.
 
-**The `apitest` switch is reserved for tests.** It is the only switch a test may press, and only on the
-InMemory driver: `ApiFactory` and `tools/api-image.sh` configure it, and the press test runs in process or
-when `API_MAY_PRESS=1` (which `api-image.sh` sets); against any other target it skips. Never configure
-`apitest` in appsettings or on a deployment, and never set `API_MAY_PRESS` against one. Every other API
-test must stay press-free.
+**A test uses only switches it creates.** `TestSwitch` adds one through the API with an `apitest-` key and
+an `.invalid` address (a host that never resolves, so on a target that drives XIAOs it stays unavailable)
+and deletes it again. A test presses only its own switch, and only where the target drives no hardware: in
+process (`ApiFactory` runs the InMemory driver), or when `API_MAY_PRESS=1` (which `tools/api-image.sh` sets
+for its InMemory container); against any other target the press tests skip. Never set `API_MAY_PRESS`
+against a deployment. Every other API test must stay press-free.
 
 ```bash
 API_BASE_URL=https://… dotnet test --project src/backend/Olve.WebKVM.ApiTests
@@ -229,9 +238,9 @@ A fresh deploy needs, per namespace:
   redirect URI, and load GitHub groups if `allow.orgs` is set. beta-test then checks discovery at `issuer`.
 - **The XIAOs' credentials.** A Secret `olve-webkvm-esphome` with keys `username` and `password` (the
   firmware's `web_server` `auth`), which `values.yaml`'s `secrets` maps to `Kvm__EspHome__*`: without it the pod
-  doesn't start. The cluster resolves no mDNS, so where `<host>.local` doesn't resolve, set each switch's
-  address per target (`set: { config.Kvm__Switches__<key>__Address: http://<ip> }`). Beta and prod reach the
-  same XIAOs; neither ever presses one by itself, and the API tests press only `apitest`.
+  doesn't start. The switches themselves are added through the API on each instance; the cluster resolves
+  no mDNS, so give each an `address` the pod can reach. Beta and prod reach the same XIAOs; neither ever
+  presses one by itself, and the API tests press only switches they created, never on a deployment.
 - **Beta's machine token.** A random `olve-webkvm_<hex>` as the `BETA_TOKEN` secret, and its sha256
   (hex) in the beta target's config: `set: { config.Auth__Tokens__beta-test: <hex> }`. Per instance, never
   in the repo: a generated service would otherwise accept the template's token.

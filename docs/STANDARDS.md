@@ -17,8 +17,8 @@ reason. Back a rule with a test where possible.
   what the first request did instead of creating again.
 - Expected failures MUST be declared responses of the operation, never exceptions. They reach the
   client as a `Problem[]` body (`src/spec/errors.tsp`).
-- A missing resource (unknown id or key) MUST answer the declared 404; any other problem answers
-  400.
+- A missing resource (unknown id or key) MUST answer the declared 404; a write that clashes with another
+  resource (a key another switch has) answers the declared 409; any other problem answers 400.
 - Where a device is the problem, WebKVM answers the fitting status instead of 400: 503 when a switch
   can't take a request now (tagged `kvm-off`, `kvm-starting` or `xiao-unreachable`, with `Retry-After`
   when the wait is known), 504 when it waits on a device that doesn't answer in time. The body is still

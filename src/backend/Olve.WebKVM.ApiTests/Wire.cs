@@ -11,7 +11,9 @@ public sealed record AuthConfigBody(string? Authority, string? ClientId, string 
 
 public sealed record ProblemBody(string Message);
 
-public sealed record SwitchBody(Guid Id, string Key, string Name, int InputCount, string State, int? ActiveInput);
+public sealed record SwitchBody(Guid Id, string Key, string Name, int InputCount, string Address, bool ReadsState, string State, int? ActiveInput);
+
+public sealed record SwitchRemovedBody(Guid Id, string Key);
 
 public sealed record SwitchRequestReceiptBody(Guid RequestId);
 

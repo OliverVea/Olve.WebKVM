@@ -7,7 +7,7 @@ namespace Olve.WebKVM.ApiTests;
 [ClassDataSource<ApiTarget>(Shared = SharedType.PerTestSession)]
 public class SwitchTests(ApiTarget target)
 {
-    private static readonly string[] States = ["starting", "on", "off", "unknown"];
+    private static readonly string[] States = ["starting", "on", "off", "unknown", "unavailable"];
 
     [Test]
     public async Task ListSwitches_Authenticated_ReturnsEachWithAState()

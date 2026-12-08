@@ -13,7 +13,7 @@ namespace Olve.WebKVM.UnitTests.Drivers;
 
 public sealed class EspHomeKvmDriverTests : IDisposable
 {
-    private static readonly KvmSwitch Kvm = new(Id.New<KvmSwitch>(), "kvm-poc", "KVM PoC", 4);
+    private static readonly KvmSwitch Kvm = new(Id.New<KvmSwitch>(), "kvm-poc", "KVM PoC", 4, new Uri("http://kvm-poc.local"), ReadsState: true);
 
     private readonly FakeEspHome _xiao = new();
     private readonly FakeTimeProvider _time = new();
@@ -30,10 +30,7 @@ public sealed class EspHomeKvmDriverTests : IDisposable
 
     private EspHomeKvmDriver Driver(string password) =>
         new(
-            new KvmSettings(
-                KvmDriverKind.EspHome,
-                [new KvmSwitchConfig(Kvm.Key, Kvm.Name, 4, new Uri("http://kvm-poc.local"))],
-                new EspHomeCredentials(FakeEspHome.Username, password)),
+            new EspHomeCredentials(FakeEspHome.Username, password),
             _xiao,
             _time,
             NullLogger<EspHomeKvmDriver>.Instance);
@@ -205,7 +202,8 @@ public sealed class EspHomeKvmDriverTests : IDisposable
     {
         var observations = new SwitchObservations(new EntityStore<SwitchObservation, Id<KvmSwitch>>([]));
         using var stop = new CancellationTokenSource();
-        var following = new SwitchMonitor(new EntityStore<KvmSwitch>([Kvm]), observations, _driver, new SwitchReconnects(), _time, NullLogger<SwitchMonitor>.Instance)
+        var switches = new EntityStore<KvmSwitch>([Kvm]);
+        var following = TestSwitches.Monitor(switches, observations, _driver, new SwitchReconnects(), _time)
             .FollowAsync(Kvm, stop.Token);
         // As the firmware does: the line pulled for 150 ms, JP1's SW strobe for 1 s, then the input.
         _xiao.OnPress = input =>
@@ -215,7 +213,7 @@ public sealed class EspHomeKvmDriverTests : IDisposable
             + ActiveInput($"{input}");
         await _xiao.SendAsync(KvmPocConnect);
         await observations.WaitUntilAsync(Kvm.Id, state => state == new KvmState(KvmPower.On, 4), _timeout.Token);
-        using var queue = new SwitchRequestQueue(new EntityStore<SwitchRequest>([]), _driver, observations, _time);
+        using var queue = new SwitchRequestQueue(new EntityStore<SwitchRequest>([]), switches, _driver, observations, _time);
 
         var request = queue.Accept(Kvm, 2);
         await queue.IdleAsync(Kvm.Id).WaitAsync(_timeout.Token);
