@@ -9,11 +9,12 @@ export type UnauthorizedHandler = () => Promise<string | null>;
 
 export type ApiClient = Client;
 
-/** A non-2xx answer: its status and the contract's problems. */
+/** A non-2xx answer: its status, the contract's problems and, on a 503, `Retry-After` in seconds when given. */
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly problems: Problem[],
+    readonly retryAfter: number | null = null,
   ) {
     super(problems[0]?.message ?? `Request failed (${status}).`);
   }
@@ -25,7 +26,12 @@ export async function unwrap<T>(
 ): Promise<T> {
   const { data, error, response } = await call;
   if (error !== undefined || !response?.ok) {
-    throw new ApiError(response?.status ?? 0, Array.isArray(error) ? error : []);
+    const retryAfter = response?.headers.get("Retry-After");
+    throw new ApiError(
+      response?.status ?? 0,
+      Array.isArray(error) ? error : [],
+      retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) : null,
+    );
   }
   return data as T;
 }

@@ -2,82 +2,89 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Olve.WebKVM</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>WebKVM</title>
     <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <!-- An installable web app: the manifest names it and its icons; src/pwa/ registers /sw.js. -->
     <link rel="manifest" href="/manifest.webmanifest" />
-    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#1e293b" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f3f4f6" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#10141a" media="(prefers-color-scheme: dark)" />
     <meta name="apple-mobile-web-app-title" content="WebKVM" />
     <style>
+      /* The colour tokens, light and dark; every component's shadow root reads them. */
       :root {
-        color-scheme: light dark;
-        --edge: color-mix(in oklab, currentColor 14%, transparent);
+        color-scheme: light;
+        --bg: #f3f4f6;
+        --surface: #ffffff;
+        --surface-2: #f8fafc;
+        --line: #e2e6ec;
+        --fg: #171b22;
+        --muted: #5b6472;
+        --faint: #8a93a2;
+        --accent: #2f6f6b;
+        --accent-ink: #ffffff;
+        --accent-soft: #e2f0ef;
+        --good: #1f8a4c;
+        --warn: #b4731a;
+        --busy: #2563a8;
+        --radius: 14px;
+        --font-head: "Space Grotesk", system-ui, sans-serif;
+        --font-body: "Inter", system-ui, sans-serif;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) {
+          color-scheme: dark;
+          --bg: #10141a;
+          --surface: #171c24;
+          --surface-2: #1d242e;
+          --line: #2a323d;
+          --fg: #e9edf3;
+          --muted: #9aa4b2;
+          --faint: #6b7483;
+          --accent: #49b3ab;
+          --accent-ink: #071413;
+          --accent-soft: #17302e;
+          --good: #49c47d;
+          --warn: #e0a44a;
+          --busy: #5aa0e6;
+        }
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --bg: #10141a;
+        --surface: #171c24;
+        --surface-2: #1d242e;
+        --line: #2a323d;
+        --fg: #e9edf3;
+        --muted: #9aa4b2;
+        --faint: #6b7483;
+        --accent: #49b3ab;
+        --accent-ink: #071413;
+        --accent-soft: #17302e;
+        --good: #49c47d;
+        --warn: #e0a44a;
+        --busy: #5aa0e6;
+      }
+      * {
+        box-sizing: border-box;
       }
       body {
-        font: 15px/1.5 system-ui, sans-serif;
-        max-width: 46rem;
-        margin: 3rem auto;
-        padding: 0 1.25rem;
-      }
-      header h1 {
-        font-size: 1.4rem;
-        margin: 0 0 0.25rem;
-      }
-      header p {
-        margin: 0 0 1.5rem;
-        opacity: 0.7;
-      }
-      details {
-        margin: 0 0 1.5rem;
-        border: 1px solid var(--edge);
-        border-radius: 8px;
-        padding: 0.5rem 0.9rem;
-      }
-      summary {
-        cursor: pointer;
-        font-weight: 600;
-      }
-      .auth-bar {
-        display: flex;
-        align-items: center;
-        justify-content: flex-end;
-        gap: 0.6rem;
-        min-height: 2rem;
-        margin: 0 0 1.5rem;
-      }
-      .auth-bar .who {
-        opacity: 0.75;
-        font-size: 0.9rem;
-      }
-      .auth-bar button {
-        font: inherit;
-        cursor: pointer;
-        border: 1px solid var(--edge);
-        border-radius: 6px;
-        background: transparent;
-        color: inherit;
-        padding: 0.35rem 0.8rem;
-      }
-      .auth-bar button:hover {
-        background: color-mix(in oklab, currentColor 8%, transparent);
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: var(--font-body);
+        font-size: 14px;
+        line-height: 1.45;
+        padding-left: max(16px, env(safe-area-inset-left, 0px));
+        padding-right: max(16px, env(safe-area-inset-right, 0px));
       }
     </style>
   </head>
   <body>
-    <header>
-      <h1>Olve.WebKVM</h1>
-      <p>
-        Switches the KVMs and the USB switch over Wi-Fi. The API is at <code>/api</code>; this page
-        has no switch controls yet.
-      </p>
-    </header>
-
-    <!-- Log in / who's-logged-in + log out, populated by main.ts. Every API call but the auth config
-         needs a login (OIDC + PKCE via the bundled Dex). -->
-    <div id="auth" class="auth-bar"></div>
+    <!-- The control panel: src/ui/kvm-app.ts. Every API call but the auth config needs a login (OIDC + PKCE via
+         the bundled Dex) unless the service runs with auth disabled. -->
+    <kvm-app></kvm-app>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

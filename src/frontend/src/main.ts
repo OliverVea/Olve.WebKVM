@@ -1,35 +1,52 @@
-import * as auth from "./auth/oidc.js";
-import { escapeHtml } from "./base-element.js";
+import "@fontsource/inter/latin-400.css";
+import "@fontsource/inter/latin-500.css";
+import "@fontsource/inter/latin-600.css";
+import "@fontsource/space-grotesk/latin-500.css";
+import "@fontsource/space-grotesk/latin-600.css";
+import "@fontsource/space-grotesk/latin-700.css";
 
+import { createClient } from "./api-client.js";
+import * as auth from "./auth/oidc.js";
+import { createKvmApi } from "./kvm/api.js";
+import { LiveEvents } from "./kvm/live-events.js";
+import { KvmStore } from "./kvm/store.js";
 import { registerServiceWorker } from "./pwa/register.js";
 import { showUpdateBanner } from "./pwa/update-banner.js";
+import { type AuthView, provide } from "./ui/context.js";
+import { defineElements } from "./ui/elements.js";
 
-// --- auth bar: log in / who's-logged-in + log out ---
-const bar = document.querySelector<HTMLElement>("#auth");
+// Every call rides the current access token; a 401 refreshes it and retries once.
+const client = createClient(window.location.origin, {
+  getToken: auth.getAccessToken,
+  onUnauthorized: auth.refresh,
+});
+const api = createKvmApi(client);
+const store = new KvmStore(api);
+const live = new LiveEvents(api, store);
 
-function renderAuthBar(): void {
-  if (!bar) return;
-  if (auth.isAuthenticated()) {
-    const u = auth.getUser();
-    const who = u?.name ?? u?.preferred_username ?? u?.email ?? "Signed in";
-    bar.innerHTML = `<span class="who">${escapeHtml(who)}</span><button id="logout">Log out</button>`;
-    bar.querySelector<HTMLButtonElement>("#logout")?.addEventListener("click", () => auth.logout());
-  } else {
-    bar.innerHTML = `<button id="login">Log in</button>`;
-    bar
-      .querySelector<HTMLButtonElement>("#login")
-      ?.addEventListener("click", () => void auth.login());
-  }
-}
+const authView: AuthView = {
+  isAuthenticated: auth.isAuthenticated,
+  userName: () => {
+    const user = auth.getUser();
+    return user?.name ?? user?.preferred_username ?? user?.email ?? null;
+  },
+  login: () => void auth.login().catch(() => {}),
+  logout: () => auth.logout(),
+  onChange: auth.onChange,
+};
 
-auth.onChange(renderAuthBar);
+provide({ store, api, auth: authView });
+defineElements();
 
-// Bootstrap OIDC — completes the redirect callback if this load is one, otherwise restores a
-// persisted session — then reflect the result.
-auth
-  .init()
-  .then(renderAuthBar)
-  .catch(() => renderAuthBar());
+// A sign-in after the API said the page isn't signed in starts the events over (and with them the snapshot).
+auth.onChange(() => {
+  if (auth.isAuthenticated() && store.status === "signed-out") live.start();
+});
+
+// OIDC first (a redirect callback, or a stored session), but never more than 3 s: with auth disabled or the
+// provider down, the panel still loads.
+const settled = new Promise((resolve) => setTimeout(resolve, 3000));
+void Promise.race([auth.init().catch(() => false), settled]).then(() => live.start());
 
 // The service worker exists only in a build (`bun run dev` has none) and needs a secure context.
 if (import.meta.env.PROD && "serviceWorker" in navigator && window.isSecureContext)

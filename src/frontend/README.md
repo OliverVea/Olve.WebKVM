@@ -1,9 +1,11 @@
 # src/frontend/ — vanilla Web Components + TypeScript
 
-The template's companion frontend: a no-framework, **vanilla Web Components** app in
-**TypeScript**, consuming the backend through a client generated from the contract. It has no components yet:
-the page is the auth bar, and `api-client.ts` is how a component calls the generated client
-(DESIGN §2).
+WebKVM's control panel: a no-framework, **vanilla Web Components** app in **TypeScript**, consuming the
+backend through a client generated from the contract (DESIGN §2). The panel shows the switches (an input
+button each: the active one pressed, the one being switched to pulsing, one with no source dashed), the
+machines ("Switch all here"), the profiles (Apply, "New profile from current inputs") and one switch's live
+serial log. Settings adds, changes and removes switches, machines and profiles; Add device sets up a XIAO
+running WebKVM's firmware. Light and dark follow the system.
 
 ## Stance (why it looks like this)
 
@@ -23,13 +25,33 @@ the page is the auth bar, and `api-client.ts` is how a component calls the gener
 
 ```
 src/frontend/
-├─ index.html                 the page: a header and the auth bar
+├─ index.html                 the page: the colour tokens (light, dark) and <kvm-app>
 ├─ vite.config.ts             dev server + API proxy
 ├─ src/
-│  ├─ main.ts                 entry: OIDC, the auth bar and the service worker
+│  ├─ main.ts                 entry: the fonts, OIDC, the store and its live events, the service worker
 │  ├─ base-element.ts         BaseElement — the explicit-render seam + escapeHtml
-│  ├─ api-client.ts           client factory (+ optional Bearer auth), unwrap and ApiError
+│  ├─ api-client.ts           client factory (+ optional Bearer auth), unwrap and ApiError (+ Retry-After)
+│  ├─ kvm/
+│  │  ├─ api.ts               KvmApi: the calls the panel makes, over the generated client
+│  │  ├─ store.ts             KvmStore: the snapshot, the events after it, the requests it waits on
+│  │  ├─ live-events.ts       follows GET /api/events: Last-Event-ID, backoff, a watchdog, 401 stops
+│  │  ├─ messages.ts          refusals in plain words (503 kvm-off, kvm-starting, xiao-unreachable)
+│  │  └─ fake-api.ts          test support: a fake KvmApi and test switches
+│  └─ ui/
+│     ├─ kvm-app.ts           <kvm-app> the page and its routes (#/, #/settings, #/add-device); <auth-bar>
+│     ├─ switch-list.ts       <switch-list> a card per switch
+│     ├─ target-list.ts       <target-list kind="machines|profiles">
+│     ├─ log-panel.ts         <log-panel> one switch's serial log
+│     ├─ settings-view.ts     <settings-view> switches, machines and profiles: add, change, remove
+│     ├─ add-device.ts        <add-device> the setup code, the steps, the 6-digit confirmation
+│     ├─ live-element.ts      LiveElement: a BaseElement that re-renders when the store changed its markup
+│     ├─ context.ts, elements.ts, styles.ts   the app context, the element definitions, shared CSS
+│     └─ fake-app.ts          test support: the context over a fake API, mount()
 ```
+
+Components follow the store through `LiveElement`: after each store change a component renders only if its
+markup changed, keeping focus (`data-focus`) and the pulse of a switching input. That is still explicit render:
+the component, not a framework, decides. The log panel appends new lines instead of drawing the log again.
 
 The SPA is an installable web app (PWA); how its service worker caches and updates is in
 [CONTRIBUTING.md](../../CONTRIBUTING.md#the-installable-app-pwa).
@@ -120,9 +142,12 @@ bun run test          # run once
 bun run test:watch
 ```
 
-The shipped tests cover `BaseElement` (including the "no auto-render on attribute change"
-hard rule), `escapeHtml`, and `api-client.ts` over generated calls with a faked `fetch` (the
-bearer token, 401 → refresh → retry once, problems → `ApiError`).
+The tests cover `BaseElement` (including the "no auto-render on attribute change"
+hard rule), `escapeHtml`, `api-client.ts` over generated calls with a faked `fetch` (the
+bearer token, 401 → refresh → retry once, problems → `ApiError`), the store (snapshot and buffered
+events, requests, logs), the live events (reconnects, backoff, 401) and each component over
+`kvm/fake-api.ts`. happy-dom misreads `<option selected>` set through `innerHTML`, so a select names its
+value in `data-value` and `LiveElement` sets it.
 
 ## Lint & format
 

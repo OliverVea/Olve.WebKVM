@@ -9,6 +9,7 @@
 | Switches | Switches as runtime configuration (create, replace, remove through the API; persisted) | Built, not deployed | — |
 | Switches | `unavailable` next to `unknown` | Built, not deployed | — |
 | Switches | Each input's source and the output's monitor, read from the serial log (the API has both; the UI shows an input with no source) | Built, not deployed | — |
+| Control panel | The web UI: switches, machines ("Switch all here"), profiles, input labels and the live switch log, light and dark; Settings and Add device | Built, not deployed | — |
 | Deploy | WebKVM through Olve.Pipelines (public repo, chart storage volume, secrets) | Planned | — |
 | Devices | Own XIAO firmware (Rust) on a device link (one TLS WebSocket, LAN only for now), setup with a code each way, OTA with rollback ([device-link.md](device-link.md)) | Design approved; the service side built, not deployed; the firmware next | — |
 | Devices | Internet and VPN access to the device link: devices away from the home LAN (a path-scoped public host; the edge trust question returns) | Planned, after the LAN link | — |
