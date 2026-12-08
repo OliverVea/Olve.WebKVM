@@ -1,9 +1,10 @@
-# Olve.WebKVM — Device link and firmware (design draft)
+# Olve.WebKVM — Device link and firmware
 
-> Status: **draft for the owner's review**, 2026-12-08; the device link is LAN-only for now (owner, the same day).
-> Nothing here is built. The spec draft that goes with it is
-> in `src/spec/` (`device/`, `shared/`, `device-setups.tsp`, and changes to `switches.tsp` and `events.tsp`). The
-> backend doesn't compile against that draft yet: its handlers come with the build, after the spec is approved.
+> Status: **approved by the owner**, 2026-12-08, with the recommended answers to the open questions; the device
+> link is LAN-only for now (owner, the same day). The service side is built: `/device/link`, device setup, the
+> per-device credentials, the `device` connection kind, reset and update (`CONTRIBUTING.md`, "The device link").
+> The firmware is next. The spec is in `src/spec/` (`device/`, `shared/`, `device-setups.tsp`, `switches.tsp`,
+> `events.tsp`).
 > Decisions already made are in [architecture.md](architecture.md); the milestones are in [roadmap.md](roadmap.md).
 
 ## Summary

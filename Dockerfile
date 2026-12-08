@@ -1,4 +1,5 @@
-# The contract: the C# surface, the OpenAPI document and the TS client, all under /repo/artifacts.
+# The contracts: the API's C# surface, OpenAPI document and TS client, and the device contract's C# records and
+# JSON Schema, all under /repo/artifacts.
 FROM oven/bun:1.4.3 AS spec
 WORKDIR /repo/src/spec
 COPY src/spec/ ./
@@ -22,10 +23,13 @@ WORKDIR /src
 
 COPY Directory.Build.props Directory.Packages.props ./
 COPY src/backend/Olve.WebKVM/Olve.WebKVM.csproj src/backend/Olve.WebKVM/
+COPY src/backend/Olve.WebKVM.DeviceLink/Olve.WebKVM.DeviceLink.csproj src/backend/Olve.WebKVM.DeviceLink/
 RUN dotnet restore src/backend/Olve.WebKVM -r linux-x64
 
 COPY src/backend/Olve.WebKVM/ src/backend/Olve.WebKVM/
+COPY src/backend/Olve.WebKVM.DeviceLink/ src/backend/Olve.WebKVM.DeviceLink/
 COPY src/spec/main.tsp src/spec/
+COPY src/spec/device/main.tsp src/spec/device/
 COPY --from=spec /repo/artifacts artifacts
 RUN dotnet publish src/backend/Olve.WebKVM -c Release -r linux-x64 -o /app -p:SkipSpecGen=true
 

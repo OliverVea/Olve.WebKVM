@@ -8,7 +8,8 @@ reason. Back a rule with a test where possible.
 - The JSON API lives under `/api/`. `/health` is anonymous and says only up/down; anything
   diagnostic lives under `/api/` behind auth. Whether `/health` is reachable publicly is decided
   in networking (the `Olve.Homelab` edge), not in code.
-- Every endpoint MUST be a contract operation in `src/spec/`, the SPA's static files aside.
+- Every endpoint MUST be a contract operation in `src/spec/`, the SPA's static files and the device link aside
+  (below).
 - Every endpoint requires authentication unless `MapApi` opens it with `.AllowAnonymous()` (the
   fallback policy); an anonymous endpoint SHOULD say why in a comment when it isn't obvious.
 - `GET` MUST NOT have side effects beyond logging, metrics and tracing.
@@ -28,6 +29,20 @@ reason. Back a rule with a test where possible.
   calls first.
 - Timestamps MUST be UTC ISO-8601; IDs are opaque strings to clients.
 - Secrets and tokens MUST NOT appear in responses, logs or traces.
+
+### The device link: a written exception
+
+Approved by the owner with the device link design ([device-link.md](design/device-link.md), 2026-12-08).
+
+- `/device/link` is the one endpoint mapped by hand (`Devices/DeviceLinkEndpoint.cs`): a WebSocket upgrade, which
+  TypeSpec's HTTP library can't express, for devices, which have no user.
+- It is anonymous at the JWT layer and MUST check its own scheme before the upgrade: `Authorization: Device
+  <credential>` or `Setup <setup code>`; anything else answers 401 and no socket opens.
+- Its messages MUST be the device contract (`src/spec/device/`), which generates their C# records and a JSON Schema
+  bundle and stays out of the OpenAPI document and the SPA's client. A change to it changes its golden examples
+  (`src/spec/device/examples/`) in the same commit.
+- Device credentials are stored only as their SHA-256 and setup codes only in memory; neither, nor the
+  `Authorization` header, is ever logged.
 
 ## Code
 

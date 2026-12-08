@@ -9,9 +9,9 @@
 | Switches | Switches as runtime configuration (create, replace, remove through the API; persisted) | Built, not deployed | — |
 | Switches | `unavailable` next to `unknown` | Built, not deployed | — |
 | Deploy | WebKVM through Olve.Pipelines (public repo, chart storage volume, secrets) | Planned | — |
-| Devices | Own XIAO firmware (Rust) on a device link (one TLS WebSocket, LAN only for now), setup with a code each way, OTA with rollback ([device-link.md](device-link.md)) | Design draft | — |
+| Devices | Own XIAO firmware (Rust) on a device link (one TLS WebSocket, LAN only for now), setup with a code each way, OTA with rollback ([device-link.md](device-link.md)) | Design approved; the service side built, not deployed; the firmware next | — |
 | Devices | Internet and VPN access to the device link: devices away from the home LAN (a path-scoped public host; the edge trust question returns) | Planned, after the LAN link | — |
-| Devices | C# types for contracts without operations: `@Olve.CSharp.emitTypes` in Olve.Utilities (0.64.0) | Proposed | — |
+| Devices | C# types for contracts without operations: `@Olve.CSharp.emitTypes` in Olve.Utilities | Built | Olve.Utilities 0.64.0 |
 
 ## Vision
 

@@ -77,8 +77,11 @@ Sources, highest first: command-line args (`--Port 9090`), user secrets (`dotnet
 | `OpenTelemetry:Headers` | — | OTLP headers, `k1=v1,k2=v2`, e.g. a backend's API key |
 | `Storage:Mode` | `Ephemeral` | `Ephemeral` (in-memory) or `Persistent` (snapshot to disk) |
 | `Storage:Directory` | `data` | Directory for `Persistent` snapshots |
-| `Kvm:Driver` | `EspHome` | `EspHome` (the XIAOs' ESPHome web servers) or `InMemory` (no hardware: `appsettings.Development.json` and the tests). EspHome never falls back: without its credentials, startup stops |
+| `Kvm:Driver` | `EspHome` | The driver of ESPHome switches: `EspHome` (the XIAOs' ESPHome web servers) or `InMemory` (no hardware: `appsettings.Development.json` and the tests). EspHome never falls back: without its credentials, startup stops. Device switches always go through the device link |
 | `Kvm:EspHome:Username`, `Kvm:EspHome:Password` | — | The XIAOs' web server Basic auth, one pair for all and never in the API; user secrets locally, the chart's Secret deployed. Required by `EspHome` |
+| `Devices:LinkHost` | the request's host | The device link's host the Add device page shows (`linkHost`); unset, the host `POST /api/device-setups` came through. Not a secret |
+| `Devices:SetupCodeLifetime` | `00:30:00` | How long a setup code lives |
+| `Devices:FirmwareDirectory` | `firmware`, next to the app | The device firmware this service ships: `firmware.bin` and `firmware.json` (`{"version": …, "sha256": …}`). None there, none offered |
 
 **Telemetry.** Deployed, the app writes JSON log lines to stdout and the homelab's node collector ships
 them to OpenObserve; the app holds no telemetry credentials. OTLP export is off by default; the chart's
@@ -90,12 +93,15 @@ snapshot (`switches.json`) to `Storage:Directory` (`FileSnapshotStore`, wired in
 Everything sits behind the `ISnapshotStore` seam (`Stores/`), so moving to S3 or a database is a swap at
 registration. With `Ephemeral`, the switches are gone after a restart. A switch's observed state, the switch
 requests and the create retries (`Idempotency-Key`) are never persisted: after a restart a switch is
-`unavailable` until its XIAO connects, and no press survives.
+`unavailable` until its XIAO connects, and no press survives. A `switches.json` written before switches had a
+`connection` reads each switch's `Address` as an ESPHome connection (`SwitchSnapshots`). The devices persist the
+same way (`devices.json`: each device's switch, the SHA-256 of its credential, its last firmware, and `RevokedAt`
+for a revoked one, kept as a tombstone); device setups are memory only, so a restart ends every open one.
 
 **Observed state and live events.** `SwitchMonitor` follows each switch's driver event stream (its current
 state first, then each change) into an in-memory observation store: a switch is `unavailable` while the
 service isn't connected to its XIAO, and `unknown` while connected without a state (always, for a switch with
-`readsState: false`). It follows a switch added later, follows again when a switch's `address` or `readsState`
+`readsState: false`). It follows a switch added later, follows again when a switch's `connection` or `readsState`
 changes (unavailable meanwhile), and stops when one is removed. It is the one place that reconnects: after
 5 s, doubled for each further attempt that brings nothing, up to 30 s. `GET /api/switches` and the 503 check
 read that store; nothing reads a XIAO on a request. Handlers never publish events: `ChangeEventRegistration`
@@ -114,6 +120,19 @@ With `readsState: true` and no state yet, a request answers 503 `xiao-unreachabl
 the "KVM log" serial chunks become `KvmLogLine`s, which the monitor ignores for now. A press is
 `POST /button/Input%20N/press`. A stream that sends nothing for 30 s (the XIAO pings every 10 s) ends, and the
 switch reads `unavailable` until it reconnects.
+
+**The device link.** A device switch (`connection.kind` `device`) has a XIAO running WebKVM's own firmware,
+which dials the service: `/device/link`, a WebSocket mapped by hand (`Devices/DeviceLinkEndpoint.cs`; the
+exception in `docs/STANDARDS.md`) carrying the device contract's messages (`src/spec/device/`, generated into
+`Olve.WebKVM.DeviceLink`). `RoutingKvmDriver` sends each switch to its kind's driver: ESPHome switches to the one
+`Kvm:Driver` names, device switches to `DeviceKvmDriver`, so presses, state, availability and log lines go
+through the same request queue, monitor and event stream. `DeviceHub` keeps one socket per device (a newer one
+closes the older with 4004), presses (`press`, answered by `pressed`), tells a revoked device to reset, and sends
+firmware in 64 KiB windows. `DeviceSetups` runs setup (`/api/device-setups`): a one-time setup code, the
+committed key exchange, the 6-digit code the device shows (3 attempts), then the credential, sealed to the
+device, after which the switch is created or re-linked. Failed setup codes are limited service-wide to 10 a
+minute (`SetupAttempts`). The device's log, serial and health lines go to the service's log, scoped by switch
+key, device id and boot id.
 
 ## The contract
 
@@ -135,8 +154,15 @@ Nothing generated is committed. There is no C# client: the API tests talk raw HT
 | GET | `/api/switches` | Yes | Every switch with its observed state, by key |
 | GET | `/api/switches/{id}` | Yes | One switch |
 | POST | `/api/switches/{id}/requests` | Yes | Ask for an input (`{ "input": n }`): 202 with `Location`, or 400/404/503 |
+| POST | `/api/switches/{id}/device/reset` | Yes | Reset a device switch's device to setup: 202, or 404/409 |
+| POST | `/api/switches/{id}/device/update` | Yes | Offer it the shipped firmware: 202, or 404/409/503 |
+| POST | `/api/device-setups` | Yes | Start setting up a device: 201 with its setup code and link host, or 400/404/409 |
+| GET | `/api/device-setups/{id}` | Yes | A setup, never its code |
+| POST | `/api/device-setups/{id}/confirm` | Yes | The code the device shows (`{ "code": "123456" }`): 200 `ready`, or 400/404/409 |
+| DELETE | `/api/device-setups/{id}` | Yes | Cancel an open setup: 204, or 404 |
 | GET | `/api/switch-requests/{requestId}` | Yes | A request's status, for a few minutes after its last change |
-| GET | `/api/events` | Yes | Server-sent events: `hello`, `switch.state`, `switch-request`, `resync`, `heartbeat` |
+| GET | `/api/events` | Yes | Server-sent events: `hello`, `switch.state`, `switch.removed`, `switch-request`, `device-setup`, `resync`, `heartbeat` |
+| GET | `/device/link` | Device or setup code | The device link's WebSocket (not a contract operation; `docs/STANDARDS.md`) |
 | GET | `/openapi/v1.json` | No | The OpenAPI document |
 
 ## The SPA's files
@@ -189,6 +215,13 @@ and deletes it again. A test presses only its own switch, and only where the tar
 process (`ApiFactory` runs the InMemory driver), or when `API_MAY_PRESS=1` (which `tools/api-image.sh` sets
 for its InMemory container); against any other target the press tests skip. Never set `API_MAY_PRESS`
 against a deployment. Every other API test must stay press-free.
+
+**Device tests use fake devices.** `FakeDevice` connects to `/device/link` and answers as a device would, with
+its own hand-written JSON and its own half of the key exchange. `DeviceLinkTests` set devices up and remove
+their switches again; they run in process, or when `API_FAKE_DEVICES=1` (which `tools/api-image.sh` sets).
+The firmware transfer runs in process only, where `ApiFactory` ships a test image. The unit tests read the
+device contract's golden examples (`src/spec/device/examples/`) against its JSON Schema and its C# records,
+and check the setup key exchange against `setup-vector.json`.
 
 ```bash
 API_BASE_URL=https://… dotnet test --project src/backend/Olve.WebKVM.ApiTests

@@ -16,11 +16,11 @@
 | Area | Decision |
 | --- | --- |
 | Configuration | Switches are runtime configuration, managed through the API (`POST`, `PUT` and `DELETE /api/switches`) and persisted through the snapshot store (`switches.json`), never appsettings. A key is unique: a taken one answers 409. Creating accepts an `Idempotency-Key`. |
-| Device link | Each switch has its XIAO's `address` (http or https, host and port only; not a secret) and `readsState`. The XIAOs' credentials are one shared pair in configuration (a Secret when deployed), never in the API. A switch with `readsState: false` is done once its XIAO takes the press, its state `unknown`. |
+| Device link | Each switch has a `connection` and `readsState`. An ESPHome switch's connection is its XIAO's `address` (http or https, host and port only; not a secret); the XIAOs' ESPHome credentials are one shared pair in configuration (a Secret when deployed), never in the API. A device switch's connection is its device, made by device setup. A switch with `readsState: false` is done once its XIAO takes the press, its state `unknown`. |
 | State | `unavailable` (the service is not connected to the XIAO) next to `unknown` (connected, no state), as Home Assistant has them. A request to an unavailable switch answers 503 `xiao-unreachable`. Removing a switch fails its waiting and pressing requests (`switch-removed`) and streams `switch.removed`. |
 | Deploy | Through Olve.Pipelines, from a public GitHub repo (`OliverVea/Olve.WebKVM`); not set up yet. |
 
-## Devices (decided, not built)
+## Devices (decided; the service side is built, the firmware isn't)
 
 The design and what is still open: [device-link.md](device-link.md).
 
