@@ -97,7 +97,7 @@ export const prodTest = implement(
   step({
     name: 'prod-test',
     description:
-      'Read-only smoke test of prod: health, the auth config, the SPA and that the switch API needs a token.',
+      'Read-only smoke test of prod: health, the auth config, the SPA, that the switch API needs a token and that the device link needs a device credential.',
     image: 'alpine:3.22',
     input: { release: HelmRelease },
     timeoutSeconds: 180,

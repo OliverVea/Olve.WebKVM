@@ -17,7 +17,7 @@ export const waitHealthy = (ctx: Ctx, url: string) =>
 // A switch id no deployment has: the rejected write could never press a button.
 const NO_SWITCH = '00000000-0000-0000-0000-000000000000';
 
-// Read-only (plus one rejected write), so it is safe against prod.
+// Read-only (plus one rejected write and a refused device link), so it is safe against prod.
 export async function smokeTest(ctx: Ctx, release: Infer<typeof HelmRelease>) {
   const url = release.url ?? serviceUrl(release);
   await waitHealthy(ctx, url);
@@ -46,6 +46,13 @@ export async function smokeTest(ctx: Ctx, release: Infer<typeof HelmRelease>) {
   check(
     write.status === 401,
     `an anonymous POST /api/switches/{id}/requests answered ${write.status}, expected 401`,
+  );
+
+  // The device link checks its own scheme before any upgrade, so it answers an anonymous request too.
+  const link = await ctx.http.fetch(`${url}/device/link`, { method: 'GET' });
+  check(
+    link.status === 401,
+    `an anonymous GET /device/link answered ${link.status}, expected 401`,
   );
 
   ctx.log('smoke test passed', { url, authority: auth.authority });

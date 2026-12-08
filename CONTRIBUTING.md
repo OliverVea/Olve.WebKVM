@@ -290,7 +290,7 @@ with `pl dev describe`.
    (`API_FAKE_DEVICES=1`, never `API_MAY_PRESS`), that beta's Dex answers discovery with the issuer the SPA is
    given, and the SPA.
 3. `deploy-prod` (`apps`) → `prod-test`: read-only smoke test (`/health`, `/api/auth-config`,
-   the SPA, and an anonymous read and write of the switch API answering 401).
+   the SPA, and an anonymous read and write of the switch API and an anonymous `/device/link` answering 401).
 
 A pull request gets `ci` (`.pipelines/ci.ts`): `source`, then `test` ∥ `image-test`, deploying nothing; its
 result is the pull request's `olve/ci` status.
