@@ -1,0 +1,14 @@
+{
+  "name": "olve-webkvm-screenshots",
+  "private": true,
+  "type": "module",
+  "description": "Screenshots of the SPA for Olve.Regression: tools/screenshots.sh builds the SPA and runs shoot.ts.",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "playwright-core": "1.65.1",
+    "typescript": "5.9.3"
+  }
+}

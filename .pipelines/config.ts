@@ -19,6 +19,10 @@ export const BETA_TOKEN = secret(
   'BETA_TOKEN',
   'Machine token of beta (its Auth:Tokens:beta-test): beta-test runs the API tests with it.',
 );
+export const REG_TOKEN = secret(
+  'REG_TOKEN',
+  'Machine token (olreg_…) the visual-review step submits the screenshots to Olve.Regression with.',
+);
 export const DEX_GITHUB_SECRET_BETA = secret(
   'DEX_GITHUB_SECRET_BETA',
   "Client secret of beta's GitHub OAuth app, which beta's bundled Dex signs users in through.",

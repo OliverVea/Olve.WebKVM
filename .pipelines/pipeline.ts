@@ -11,7 +11,8 @@ import {
   TARGET,
 } from './config';
 import * as M from './models';
-import { betaTest, imageTest, prodTest, source, test } from './steps';
+import { betaTest, imageTest, prodTest, screenshots, source, test } from './steps';
+import { visualReview } from './visual-review';
 
 // The chart's `auth` value: the pipeline's `auth`, replaced by the target's own when it sets one, and
 // the stage's GitHub OAuth app for the bundled Dex (dex.github). Each deploy reads only its own stage's.
@@ -46,12 +47,12 @@ const build = steps.imageBuild({
 let app = pipeline({
   name: 'Olve.WebKVM',
   description:
-    'Build with kaniko, run `tools/check.sh --full` and the API test suite against the AOT binary, deploy to beta with Helm and run the API test suite against it, then deploy the same image to prod and smoke-test that read-only. deployTo=beta stops after beta.',
+    'Build with kaniko, run `tools/check.sh --full` and the API test suite against the AOT binary and shoot the SPA; deploy to beta with Helm and run the API test suite against it while Olve.Regression reviews the screenshots; then deploy the same image to prod and smoke-test that read-only. deployTo=beta stops after beta.',
   input: M.DeployRequest,
 })
   .onPush((e) => ({ repo: e.repository.full_name, sha: e.after, deployTo: 'prod' }))
   .stage([source, (from) => ({ repo: from.input.repo, sha: from.input.sha })])
-  .stage(build, test, imageTest)
+  .stage(build, test, imageTest, screenshots)
   .select(TARGET.beta, {
     ssh: (p, beta) =>
       p.stage(
@@ -73,7 +74,8 @@ let app = pipeline({
         }),
       ),
   })
-  .stage(betaTest)
+  // The owner reviews the screenshots while beta is tested; prod waits for both.
+  .stage(betaTest, visualReview)
   .when({ deployTo: 'prod' }, (p) =>
     p
       .select(TARGET.prod, {

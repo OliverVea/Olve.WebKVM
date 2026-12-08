@@ -47,6 +47,7 @@ cd src/frontend && bun run dev                          # The SPA on Vite, proxy
 cd src/spec && bun run build                            # The contract alone → artifacts/
 tools/check.sh [--full|--fix|--changed]                 # What the pipeline checks; --fix formats first
 tools/api-image.sh [--native]                           # API tests against the Docker image, or the AOT binary (the AOT check)
+tools/screenshots.sh [--docker]                         # The SPA's screenshots for Olve.Regression → artifacts/screenshots/
 ```
 
 A `PreToolUse` hook runs `tools/check.sh --hook` before every `git push`: the checks for what changed
@@ -55,8 +56,9 @@ against the upstream branch, blocking the push on a failure.
 ## Deploy
 
 `.pipelines/pipeline.ts` on Olve.Pipelines (pipeline "Olve.WebKVM"): every push to `main` builds,
-runs `tools/check.sh --full` and the API tests against the AOT binary, deploys beta, runs the API tests there, then
-deploys prod and smoke-tests it read-only. A pull request gets the same checks (`ci`), deploying nothing. The chart is ClusterIP-only; routes are registered in `Olve.Homelab`. Load the
+runs `tools/check.sh --full` and the API tests against the AOT binary and shoots the SPA, deploys beta, runs the API
+tests there while the owner reviews the screenshots in Olve.Regression, then deploys prod and smoke-tests it
+read-only. A UI change: check its screenshots with a preview before pushing (CONTRIBUTING.md "Screenshots"). A pull request gets the same checks (`ci`), deploying nothing. The chart is ClusterIP-only; routes are registered in `Olve.Homelab`. Load the
 `ovea-olve-pipelines` skill before changing `.pipelines/` or running any `pl` command. Start `pl wait` in the
 background and keep working; when reporting a push, name the run that carries it and its state.
 

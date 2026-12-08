@@ -27,6 +27,7 @@ docs/design/                            Architecture and roadmap
 docs/STANDARDS.md                       MUST/SHOULD rules for API behaviour, code and tests
 tools/check.sh                          The checks; the pipeline's test step runs --full
 tools/api-image.sh                      The API tests against the Docker image, or --native the AOT binary (the AOT check)
+tools/screenshots.sh                    The SPA's screenshots for Olve.Regression (tools/screenshots/: the views, the fake API)
 tools/version.cs                        CalVer versions
 tools/template-parity.ts                What the olve-api template has that this repo lacks (Template parity)
 .template.json                          The template version this repo synced with, and its opt-outs
@@ -275,6 +276,28 @@ dependency (e.g. PostgreSQL), give the in-process host its connection string in
 `ApiFactory.ConfigureWebHost` and pass the same setting as an env var in `tools/api-image.sh`. The script starts the app
 twice, on the InMemory driver and on the ESPHome driver (for `EspHomeTests`), each on 127.0.0.1 at a free port.
 
+### Screenshots
+
+`tools/screenshots.sh` builds the SPA and shoots each view of `tools/screenshots/views.ts` on a desktop
+(1280×800) and a phone (390×844), light and dark, as `<view>.<viewport>.<theme>.png` (by default into
+`artifacts/screenshots/`). The SPA is served from its build with its API and sign-in faked (`api.ts`, answering
+from `fixtures.ts` or the view's own `api`), at a fixed time, with no service worker and no animation, so a commit
+gives the same pixels every time. An API call nothing answers fails the run and is named. A view is an entry in
+`views.ts`: its path, whether it is signed in, the answers it needs beyond the fixtures, and what to wait for
+before the shot.
+
+```bash
+tools/screenshots.sh --docker   # in the pipeline's Playwright image, so the pixels match its baselines (needs Docker)
+tools/screenshots.sh            # here (needs Playwright 1.65.1's Chromium: bunx playwright@1.65.1 install chromium)
+```
+
+The pipeline's `screenshots` step shoots them in that image and `visual-review` submits them to Olve.Regression
+(project `webkvm`, platform `chromium`). Its baselines are keyed on the file name, so renaming a view or a
+viewport is a new screenshot and a missing one, both reviewed. To check a UI change before pushing, shoot with
+`--docker` and submit a preview, which moves no baseline:
+`reg submit webkvm artifacts/screenshots/*.png --platform chromium --commit $(git rev-parse HEAD)` (skill
+`ovea-regression`). An approved preview pre-approves the same pixels in the push's review.
+
 ## Deploy
 
 `.pipelines/pipeline.ts` on Olve.Pipelines v2 (pipeline "Olve.WebKVM"); pushing to `main` deploys.
@@ -284,20 +307,22 @@ with `pl dev describe`.
 1. `source` (the pushed commit), then `build` (kaniko, base images through the homelab pull-through
    caches) ∥ `test` (`tools/check.sh --full`) ∥ `image-test` (`tools/api-image.sh --native`: the API suite
    against the AOT binary, with presses, fake devices and the ESPHome driver against fake XIAOs; the chiseled image
-   itself first runs on beta).
-2. `deploy-beta` (Helm, `apps-beta`) → `beta-test`: the whole API test suite against beta's in-cluster
-   Service with beta's machine token (`BETA_TOKEN`) and fake devices on its device link
-   (`API_FAKE_DEVICES=1`, never `API_MAY_PRESS`), that beta's Dex answers discovery with the issuer the SPA is
-   given, and the SPA.
+   itself first runs on beta) ∥ `screenshots` (`tools/screenshots.sh`).
+2. `deploy-beta` (Helm, `apps-beta`) → `beta-test` ∥ `visual-review`. `beta-test`: the whole API test suite
+   against beta's in-cluster Service with beta's machine token (`BETA_TOKEN`) and fake devices on its device
+   link (`API_FAKE_DEVICES=1`, never `API_MAY_PRESS`), that beta's Dex answers discovery with the issuer the SPA
+   is given, and the SPA. `visual-review`: submits the screenshots to Olve.Regression (`REG_TOKEN`), which
+   passes them at once when no pixels changed; otherwise the step waits, with no pod up, for the owner's review,
+   and a rejection fails the run with the reviewer's comments. A newer run's review supersedes a waiting one.
 3. `deploy-prod` (`apps`) → `prod-test`: read-only smoke test (`/health`, `/api/auth-config`,
    the SPA, and an anonymous read and write of the switch API and an anonymous `/device/link` answering 401).
 
-A pull request gets `ci` (`.pipelines/ci.ts`): `source`, then `test` ∥ `image-test`, deploying nothing; its
-result is the pull request's `olve/ci` status.
+A pull request gets `ci` (`.pipelines/ci.ts`): `source`, then `test` ∥ `image-test` ∥ `screenshots` (shot, not
+reviewed), deploying nothing; its result is the pull request's `olve/ci` status.
 
 Any failure stops the run before prod; `deployTo=beta` stops after beta. Secrets are by name only
-(`GITHUB_TOKEN`, `SSH_PRIVATE_KEY`, `BETA_TOKEN`, `DEX_GITHUB_SECRET_BETA`, `DEX_GITHUB_SECRET_PROD`, set with
-`pl secret set`). The pipeline
+(`GITHUB_TOKEN`, `SSH_PRIVATE_KEY`, `BETA_TOKEN`, `REG_TOKEN`, `DEX_GITHUB_SECRET_BETA`, `DEX_GITHUB_SECRET_PROD`,
+set with `pl secret set`). The pipeline
 follows the SDK's `beta` tag with no lockfile.
 
 A fresh deploy needs, per namespace:
@@ -325,6 +350,10 @@ A fresh deploy needs, per namespace:
 - **Beta's machine token.** A random `olve-webkvm_<hex>` as the `BETA_TOKEN` secret, and its sha256
   (hex) in the beta target's config: `set: { config.Auth__Tokens__beta-test: <hex> }`. Per instance, never
   in the repo: a generated service would otherwise accept the template's token.
+
+The visual review needs, once: the project in Olve.Regression (`reg project add webkvm --name Olve.WebKVM`), and a
+machine token for it, a random `olreg_…` as the `REG_TOKEN` secret with its sha256 in Regression's chart
+(`Auth:Tokens:<name>`). The first run has no baselines, so the owner reviews every screenshot once.
 
 ## Versioning
 
