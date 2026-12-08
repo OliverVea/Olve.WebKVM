@@ -39,6 +39,9 @@ const TRIAL_UNPROVISIONED_MS: u32 = 30 * 60_000;
 const SETUP_NETWORK_MS: u32 = 30 * 60_000;
 const SETUP_NETWORK_AFTER_DONE_MS: u32 = 60_000;
 const WIFI_DOWN_RESTART_MS: u32 = 15 * 60_000;
+/// The log notes each further 8 KB the heap's low-water mark falls, as a warning under 16 KB.
+const HEAP_STEP: u32 = 8 * 1024;
+const HEAP_LOW: u32 = 16 * 1024;
 
 /// What the threads tell the link thread.
 pub enum Event {
@@ -88,6 +91,7 @@ pub fn reset_to_setup(store: &Store, why: &str) -> ! {
 fn main() {
     esp_idf_svc::sys::link_patches();
     logger::init();
+    sys::watch_heap();
     if let Err(e) = run() {
         log::error!(target: "webkvm", "start-up failed: {e:#}");
         sys::sleep_ms(5_000);
@@ -136,6 +140,7 @@ fn run() -> anyhow::Result<()> {
         log::error!(target: "webkvm", "safe mode: {} crashes in a row; the switch's lines stay off", boot::SAFE_MODE_CRASHES);
     }
 
+    sys::log_memory("boot");
     let peripherals = Peripherals::take()?;
     let sysloop = EspSystemEventLoop::take()?;
     let wifi = Wifi::new(peripherals.modem, sysloop)?;
@@ -188,6 +193,7 @@ fn run() -> anyhow::Result<()> {
         }
     };
     drop(provisioning);
+    sys::log_memory(if portal.is_some() { "setup network up" } else { "station started" });
 
     link::start(shared.clone(), rx, tx, presses)?;
     console::start(shared.clone())?;
@@ -199,9 +205,31 @@ fn watch(shared: Arc<Shared>, mut guard: BootGuard, mut portal: Option<portal::P
     sys::watch_this_thread();
     sys::gpio::input_with_pullup(hw::BOOT_BUTTON, true);
     let mut boot_down_since: Option<u32> = None;
+    let mut wifi_was_up = false;
+    let mut reported_low = sys::heap_low_water();
+    let mut reported_failed = 0;
     loop {
         sys::feed_watchdog();
         let now = sys::uptime_ms();
+        if wifi::is_up() != wifi_was_up {
+            wifi_was_up = !wifi_was_up;
+            if wifi_was_up {
+                sys::log_memory("Wi-Fi up");
+            }
+        }
+        let low = sys::heap_low_water();
+        if low.saturating_add(HEAP_STEP) <= reported_low {
+            reported_low = low;
+            if low < HEAP_LOW {
+                log::warn!(target: "webkvm", "heap low-water {low} B");
+            } else {
+                log::info!(target: "webkvm", "heap low-water {low} B");
+            }
+        }
+        if sys::failed_allocs() != reported_failed {
+            reported_failed = sys::failed_allocs();
+            log::error!(target: "webkvm", "{reported_failed} allocations failed since boot");
+        }
         if store_guard_actions(&shared.store, guard.tick(now)) {
             reset_to_setup(&shared.store, "five short power-ups in a row");
         }
@@ -245,6 +273,7 @@ fn watch(shared: Arc<Shared>, mut guard: BootGuard, mut portal: Option<portal::P
                 if let Err(e) = shared.wifi.lock().unwrap().stop_setup_network() {
                     log::error!(target: "setup", "stopping the setup network: {e}");
                 }
+                sys::log_memory("setup network off");
                 if done_at == 0 {
                     log::warn!(target: "setup", "no setup in 30 minutes: the setup network is off until the next power-up");
                 }

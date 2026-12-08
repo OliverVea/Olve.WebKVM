@@ -7,10 +7,11 @@ use log::Level;
 
 use crate::{logger, sys, wifi, Shared};
 
-const HELP: &str = "commands: status, log debug, log info, reset-setup, restart, help";
+const HELP: &str = "commands: status, mem, log debug, log info, reset-setup, restart, help";
 
 pub fn start(shared: Arc<Shared>) -> anyhow::Result<()> {
     std::thread::Builder::new().name("console".into()).stack_size(8 * 1024).spawn(move || {
+        let _task = sys::name_this_task("console");
         let mut line = Vec::new();
         let mut byte = [0u8; 1];
         loop {
@@ -39,6 +40,12 @@ pub fn start(shared: Arc<Shared>) -> anyhow::Result<()> {
 fn run(shared: &Shared, cmd: &str) {
     match cmd {
         "status" => status(shared),
+        "mem" => {
+            println!("heap: {}, {} allocations failed", sys::heap(), sys::failed_allocs());
+            for (name, bytes) in sys::stack_headroom() {
+                println!("  {name:<16} stack headroom {bytes} B");
+            }
+        }
         "log debug" => {
             logger::set_console_level(Level::Debug);
             println!("console log: debug");

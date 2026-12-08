@@ -553,7 +553,7 @@ image and async throughout, but the link, TLS and OTA would need to be built by 
 | Watchdog | The ESP-IDF task watchdog (10 s) on the main loop, the link and the press task; the interrupt watchdog. Wi-Fi down for 15 minutes restarts the device, which doesn't go to setup. |
 | Factory reset | Reset to setup (above): from WebKVM, the power-cycle pattern, or on the bench. |
 | Remote logs | `log` messages through the link (a RAM ring carries the lines from a disconnected spell). The reset reason in `hello`; the switch's serial log in `serial`. |
-| Local debug over USB | A console on the C3's USB Serial/JTAG: ESP-IDF's log plus `status`, `log debug`, `reset-setup` and `restart`. **Bench only.** The XIAO's 5 V pad is its USB VBUS with no diode, so USB-C must never be plugged in while the XIAO is powered from the switch. On the carrier board, pull the LINK shunt and unplug the switch harness first. |
+| Local debug over USB | A console on the C3's USB Serial/JTAG: ESP-IDF's log plus `status`, `mem`, `log debug`, `reset-setup` and `restart`. **Bench only.** The XIAO's 5 V pad is its USB VBUS with no diode, so USB-C must never be plugged in while the XIAO is powered from the switch. On the carrier board, pull the LINK shunt and unplug the switch harness first. |
 
 ### Storage and image size
 

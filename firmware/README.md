@@ -43,7 +43,7 @@ They are two crates, not a workspace, so each keeps its own target.
 | Safe mode | `main.rs`, `protocol/src/boot.rs` | Three crashes in a row (panic or watchdog, each within 60 s of start-up) start safe mode. Only Wi-Fi, the link, logs, health and firmware updates run. The switch's pins stay high-Z, and presses and replay are refused. A clean minute clears the count. |
 | Watchdogs | `sdkconfig.defaults`, `sys.rs` | The task watchdog (10 s, panicking) watches the main loop, the link and the press task. The interrupt watchdog is on. Wi-Fi down for 15 minutes on a set-up device restarts it. |
 | Reset to setup | `main.rs`, `link.rs`, `console.rs` | Triggered by `reset` from WebKVM, five short power-ups in a row, BOOT held 10 s, or `reset-setup` on the console. It wipes the Wi-Fi, link host, device id and credential (credential first), then restarts. |
-| Console | `console.rs` | The XIAO's USB Serial/JTAG: ESP-IDF's log plus `status`, `log debug`, `log info`, `reset-setup`, `restart` and `help`. |
+| Console | `console.rs` | The XIAO's USB Serial/JTAG: ESP-IDF's log plus `status`, `mem` (the heap, and each task's stack headroom), `log debug`, `log info`, `reset-setup`, `restart` and `help`. The log notes the heap at each stage (boot, setup network or station, Wi-Fi up, adopted), each further 8 KB its low-water mark falls, and any failed allocation. |
 
 **Flash storage:**
 - NVS namespace `webkvm`:

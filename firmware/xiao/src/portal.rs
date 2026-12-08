@@ -123,6 +123,7 @@ pub fn start(shared: Arc<Shared>) -> anyhow::Result<Portal> {
 fn start_dns() -> anyhow::Result<()> {
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 53))?;
     std::thread::Builder::new().name("dns".into()).stack_size(6 * 1024).spawn(move || {
+        let _task = sys::name_this_task("dns");
         let mut buf = [0u8; 512];
         loop {
             let Ok((n, from)) = socket.recv_from(&mut buf) else {
@@ -146,6 +147,7 @@ fn start_dns() -> anyhow::Result<()> {
 fn start_worker(shared: Arc<Shared>) -> anyhow::Result<SyncSender<SetupForm>> {
     let (tx, rx) = sync_channel::<SetupForm>(1);
     std::thread::Builder::new().name("setup".into()).stack_size(8 * 1024).spawn(move || {
+        let _task = sys::name_this_task("setup");
         while let Ok(form) = rx.recv() {
             join_and_connect(&shared, form);
         }

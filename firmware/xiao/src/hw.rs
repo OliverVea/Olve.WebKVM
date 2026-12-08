@@ -63,6 +63,7 @@ pub fn start_presses(events: Sender<Event>) -> anyhow::Result<Presses> {
     let busy = Arc::new(AtomicBool::new(false));
     let busy_task = busy.clone();
     std::thread::Builder::new().name("press".into()).stack_size(8 * 1024).spawn(move || {
+        let _task = sys::name_this_task("press");
         sys::watch_this_thread();
         loop {
             sys::feed_watchdog();
@@ -87,6 +88,7 @@ pub fn start_jp1(shared: Arc<Shared>, events: Sender<Event>) -> anyhow::Result<(
         gpio::input(pin);
     }
     std::thread::Builder::new().name("jp1".into()).stack_size(8 * 1024).spawn(move || {
+        let _task = sys::name_this_task("jp1");
         let mut decoder = Jp1Decoder::new(sys::uptime_ms());
         let mut shown = decoder.state();
         log::info!(target: "kvm", "KVM starting");
@@ -109,6 +111,7 @@ pub fn start_serial(shared: Arc<Shared>, uart: UART1<'static>, rx: Gpio8<'static
     let config = Config::default().baudrate(Hertz(115_200)).rx_fifo_size(4096);
     let uart = UartRxDriver::new(uart, rx, None::<AnyIOPin>, None::<AnyIOPin>, &config)?;
     std::thread::Builder::new().name("serial".into()).stack_size(6 * 1024).spawn(move || {
+        let _task = sys::name_this_task("serial");
         let mut cutter = LineCutter::new();
         let mut buf = [0u8; 128];
         let mut lines = Vec::new();

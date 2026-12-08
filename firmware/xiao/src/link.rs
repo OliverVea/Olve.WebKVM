@@ -90,6 +90,7 @@ fn send(socket: &Socket, msg: &DeviceMessage) {
 
 impl Link {
     fn run(mut self) -> ! {
+        let _task = sys::name_this_task("link");
         sys::watch_this_thread();
         loop {
             let (target, version) = self.wait_for_target();
@@ -168,7 +169,10 @@ impl Link {
         };
         let client = match WsClient::connect(&options, self.tx.clone(), self.binary_handler(generation)) {
             Ok(c) => c,
-            Err(e) => return Ended { detail: e.to_string(), ..Default::default() },
+            Err(e) => {
+                sys::log_memory("link start failed");
+                return Ended { detail: e.to_string(), ..Default::default() };
+            }
         };
         let started = sys::uptime_ms();
         let mut socket = Socket {
@@ -303,6 +307,7 @@ impl Link {
                     }
                 }
                 Action::Adopted => {
+                    sys::log_memory("adopted");
                     socket.adopted = true;
                     self.shared.link_up.store(true, Ordering::Relaxed);
                     socket.last_health = sys::uptime_ms().wrapping_sub(HEALTH_EVERY_MS);

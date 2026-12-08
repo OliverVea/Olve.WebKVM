@@ -1,5 +1,6 @@
 //! Small things the chip answers: uptime, reset reason, randomness, heap, temperature, signal, GPIO.
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::OnceLock;
 
 use esp_idf_svc::sys::*;
@@ -50,6 +51,101 @@ pub fn mac_suffix() -> String {
 
 pub fn free_heap() -> u32 {
     unsafe { esp_get_free_heap_size() }
+}
+
+/// The heap now: free bytes, the largest block one allocation can get, the lowest free since boot, and how many
+/// pieces the free bytes are in.
+pub struct Heap {
+    pub free: u32,
+    pub largest: u32,
+    pub lowest: u32,
+    pub free_blocks: u32,
+}
+
+pub fn heap() -> Heap {
+    let mut info = multi_heap_info_t::default();
+    unsafe { heap_caps_get_info(&mut info, MALLOC_CAP_8BIT) };
+    Heap {
+        free: info.total_free_bytes as u32,
+        largest: info.largest_free_block as u32,
+        lowest: info.minimum_free_bytes as u32,
+        free_blocks: info.free_blocks as u32,
+    }
+}
+
+impl std::fmt::Display for Heap {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(
+            f,
+            "free {} B in {} blocks, largest {} B, lowest {} B",
+            self.free, self.free_blocks, self.largest, self.lowest
+        )
+    }
+}
+
+static FAILED_ALLOCS: AtomicU32 = AtomicU32::new(0);
+
+/// ESP-IDF calls this when an allocation fails, before Rust's handler aborts: it must not allocate itself.
+unsafe extern "C" fn on_failed_alloc(size: usize, caps: u32, function: *const core::ffi::c_char) {
+    FAILED_ALLOCS.fetch_add(1, Ordering::Relaxed);
+    esp_rom_printf(c"W heap: no %u bytes (caps 0x%x) for %s\n".as_ptr(), size as u32, caps, function);
+}
+
+/// Reports failed allocations on the console as they happen.
+pub fn watch_heap() {
+    unsafe { heap_caps_register_failed_alloc_callback(Some(on_failed_alloc)) };
+}
+
+pub fn failed_allocs() -> u32 {
+    FAILED_ALLOCS.load(Ordering::Relaxed)
+}
+
+/// The lowest free heap since boot, cheaply.
+pub fn heap_low_water() -> u32 {
+    unsafe { esp_get_minimum_free_heap_size() }
+}
+
+/// std's threads are all `pthread` to FreeRTOS: each one names itself here, so its stack can be found.
+static TASKS: std::sync::Mutex<Vec<(&'static str, usize)>> = std::sync::Mutex::new(Vec::new());
+const SYSTEM_TASKS: [&std::ffi::CStr; 8] =
+    [c"main", c"IDLE", c"esp_timer", c"sys_evt", c"wifi", c"tiT", c"httpd", c"websocket_task"];
+
+/// Holds the calling thread's name until the thread ends.
+pub struct TaskName;
+
+pub fn name_this_task(name: &'static str) -> TaskName {
+    let handle = unsafe { xTaskGetCurrentTaskHandle() } as usize;
+    TASKS.lock().unwrap().push((name, handle));
+    TaskName
+}
+
+impl Drop for TaskName {
+    fn drop(&mut self) {
+        let handle = unsafe { xTaskGetCurrentTaskHandle() } as usize;
+        TASKS.lock().unwrap().retain(|&(_, h)| h != handle);
+    }
+}
+
+/// Each task's stack headroom: the fewest bytes it has had free since it started.
+pub fn stack_headroom() -> Vec<(String, u32)> {
+    // The lock keeps a named thread from ending while its stack is read.
+    let tasks = TASKS.lock().unwrap();
+    let mut out: Vec<(String, u32)> = tasks
+        .iter()
+        .map(|&(name, h)| (name.to_string(), unsafe { uxTaskGetStackHighWaterMark(h as TaskHandle_t) }))
+        .collect();
+    for name in SYSTEM_TASKS {
+        let h = unsafe { xTaskGetHandle(name.as_ptr()) };
+        if !h.is_null() {
+            out.push((name.to_string_lossy().into_owned(), unsafe { uxTaskGetStackHighWaterMark(h) }));
+        }
+    }
+    out
+}
+
+/// One log line on the heap at a stage of the device's life; `mem` on the console adds the stacks.
+pub fn log_memory(stage: &str) {
+    log::info!(target: "webkvm", "heap at {stage}: {}", heap());
 }
 
 struct Sensor(temperature_sensor_handle_t);
