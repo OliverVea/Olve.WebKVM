@@ -105,6 +105,11 @@ wkvm device update <switch>                 # offer the firmware this service sh
   device flow (RFC 8628) with a URL and QR code to approve, and it is chosen by itself over SSH or on a headless
   machine. `offline_access` gives a refresh token, so tokens renew themselves. `Auth:Allow` still decides who gets
   in: a 403 prints "this account isn't on the server's allow list".
+- **The central Dex:** an instance whose authority is the central Dex (`https://auth.ovea.pro/dex`, beta
+  `https://auth-beta.ovea.pro/dex`) has no `wkvm` login of its own. `wkvm login` records it in the profile
+  (`shared`) and in the shared Olve session (`~/.olve`, owned by the `olve` command, `src/olve/`), and says to run
+  `olve login` until that session covers it. Commands then take a token from the session, minted for WebKVM's
+  audience alone. `wkvm logout` on such a profile points at `olve logout`.
 - **Checking a login:** `wkvm login --check` refreshes an expiring token, then asks the server with one cheap
   authenticated GET (the switch list). Signed in, it prints the user from the token's claims (`preferred_username`,
   else `name`, `email`, `sub`; a machine token is named by where it came from) and the instance, and exits 0.

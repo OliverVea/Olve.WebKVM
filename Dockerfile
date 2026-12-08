@@ -16,9 +16,14 @@ COPY src/frontend/ ./
 COPY --from=spec /repo/artifacts/clients ../../artifacts/clients
 RUN bun run build
 
-# wkvm, one binary per platform, served at /download/<asset> by this image (Distribution/). VERSION is the
-# pipeline run's version (the build step's versionArg); a local build reports `wkvm image`, source `wkvm dev`.
+# wkvm and olve (the shared sign-in, src/olve/), one binary each per platform, served at
+# /download/<asset> by this image (Distribution/). VERSION is the pipeline run's version (the build
+# step's versionArg); a local build reports `image`, source `dev`.
 FROM oven/bun:1.4.3 AS cli
+WORKDIR /repo/src/olve
+COPY src/olve/package.json src/olve/bun.lock ./
+RUN bun install --frozen-lockfile
+COPY src/olve/ ./
 WORKDIR /repo/src/cli
 COPY src/cli/package.json src/cli/bun.lock ./
 RUN bun install --frozen-lockfile
@@ -26,9 +31,11 @@ COPY src/cli/ ./
 COPY --from=spec /repo/artifacts/clients ../../artifacts/clients
 ARG VERSION=image
 RUN for target in linux-x64 linux-arm64 darwin-arm64 darwin-x64 windows-x64; do \
-      out="wkvm-$target"; [ "$target" = windows-x64 ] && out=wkvm-win-x64.exe; \
+      suffix="$target"; [ "$target" = windows-x64 ] && suffix=win-x64.exe; \
       bun build src/main.ts --compile --minify --target="bun-$target" \
-        --define "process.env.WKVM_VERSION=\"$VERSION\"" --outfile "../../artifacts/cli/$out" || exit 1; \
+        --define "process.env.WKVM_VERSION=\"$VERSION\"" --outfile "../../artifacts/cli/wkvm-$suffix" || exit 1; \
+      (cd ../olve && bun build src/main.ts --compile --minify --target="bun-$target" \
+        --define "process.env.OLVE_VERSION=\"$VERSION\"" --outfile "../../artifacts/cli/olve-$suffix") || exit 1; \
     done
 
 # An exact SDK tag, the same as the pipeline's (.pipelines/lib/toolchain.ts).

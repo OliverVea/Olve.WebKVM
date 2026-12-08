@@ -37,10 +37,14 @@ export type AuthConfig = {
 
 export type LoginFlow = 'device' | 'browser';
 
+/** An instance on the central Dex: its tokens come from the shared Olve session (`olve login`). */
+export type SharedAuth = { issuer: string; audience: string };
+
 export type Profile = {
   name: string;
   apiUrl?: string | null;
   auth?: AuthConfig | null;
+  shared?: SharedAuth | null;
   /** The flow the last login asked for with --device or --browser. */
   loginFlow?: LoginFlow | null;
 };
@@ -111,6 +115,7 @@ function saveLocked(path: string, profile: Profile): void {
         {
           apiUrl: rest.apiUrl ?? null,
           auth: rest.auth ?? null,
+          ...(rest.shared ? { shared: rest.shared } : {}),
           ...(rest.loginFlow ? { loginFlow: rest.loginFlow } : {}),
         },
       ]),
@@ -275,16 +280,25 @@ export function resolveApiUrl(
   return { url: DEFAULT_API_URL, source: 'default' };
 }
 
-/** `--token`, `$WKVM_TOKEN`, or the profile's login when it is for the same server. */
+/**
+ * `--token`, `$WKVM_TOKEN`, the shared Olve session when the profile's instance signs in through the
+ * central Dex (`shared`), or the profile's login when it is for the same server.
+ */
 export function resolveToken(
   args: Args | undefined,
   env: Env,
   profile: Profile,
   baseUrl: string,
-): { token?: string; source: string; owned: boolean } {
+): { token?: string; source: string; owned: boolean; shared?: SharedAuth } {
   const flag = args?.option('token');
   if (flag) return { token: flag, source: '--token', owned: false };
   if (env[TOKEN_ENV]) return { token: env[TOKEN_ENV], source: TOKEN_ENV, owned: false };
+  if (profile.shared && sameServer(baseUrl, profile.apiUrl || DEFAULT_API_URL))
+    return {
+      source: `the Olve session for ${profile.shared.issuer}`,
+      owned: false,
+      shared: profile.shared,
+    };
   if (profile.auth?.accessToken) {
     const profileUrl = profile.apiUrl || DEFAULT_API_URL;
     return sameServer(baseUrl, profileUrl)
