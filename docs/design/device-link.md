@@ -89,7 +89,7 @@ Olve.Homelab, the same pattern as the `-private` hosts, which publish the Tailsc
 
 | Field | Value |
 | --- | --- |
-| `host` | A LAN name, e.g. `webkvm-lan.ovea.pro` |
+| `host` | A LAN name, e.g. `kvm-link.ovea.pro` |
 | `externalDnsTarget` | The node's LAN address (external-dns writes the A record) |
 | `cloudflareProxied` | `false` |
 | `clusterIssuer`, `tlsSecretName` | `letsencrypt-prod`, a secret of its own |

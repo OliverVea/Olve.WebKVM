@@ -6,4 +6,4 @@ config:
   Logging__LogLevel__Olve.WebKVM.Auth: "Debug"
   Logging__LogLevel__Microsoft.AspNetCore.Authentication: "Debug"
   # Beta's device link host (Devices:LinkHost), LAN-only like prod's.
-  Devices__LinkHost: "kvm-beta.ovea.pro"
+  Devices__LinkHost: "kvm-link-beta.ovea.pro"
