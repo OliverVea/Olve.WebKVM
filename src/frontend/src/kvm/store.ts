@@ -5,7 +5,7 @@ import type {
   KvmEvent,
   KvmSwitch,
   Machine,
-  Profile,
+  Preset,
   SwitchLog,
   SwitchLogLine,
   SwitchRequest,
@@ -23,8 +23,8 @@ interface Waited {
   status: SwitchRequestStatus;
 }
 
-/** Where a plain message shows: a switch's card, or the machines or profiles card. */
-export type NoteSlot = string | "machines" | "profiles";
+/** Where a plain message shows: a switch's card, or the machines or presets card. */
+export type NoteSlot = string | "machines" | "presets";
 
 const keptLines = 500;
 const finished = new Set<SwitchRequestStatus>(["done", "superseded", "failed"]);
@@ -60,7 +60,7 @@ export function mergeLines(existing: SwitchLogLine[], incoming: SwitchLogLine[])
 export class KvmStore {
   readonly switches = new Map<string, KvmSwitch>();
   readonly machines = new Map<string, Machine>();
-  readonly profiles = new Map<string, Profile>();
+  readonly presets = new Map<string, Preset>();
   readonly setups = new Map<string, DeviceSetup>();
   readonly logs = new Map<string, SwitchLogLine[]>();
   readonly notes = new Map<NoteSlot, string>();
@@ -93,8 +93,8 @@ export class KvmStore {
     return [...this.machines.values()].sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  profileList(): Profile[] {
-    return [...this.profiles.values()].sort((a, b) => a.name.localeCompare(b.name));
+  presetList(): Preset[] {
+    return [...this.presets.values()].sort((a, b) => a.name.localeCompare(b.name));
   }
 
   /** The input a switch is being switched to, while a request for it is under way. */
@@ -153,7 +153,7 @@ export class KvmStore {
     this.changed();
   }
 
-  /** Re-reads everything shown: switches, machines, profiles, the requests waited on and the logs shown. */
+  /** Re-reads everything shown: switches, machines, presets, the requests waited on and the logs shown. */
   async resync(): Promise<void> {
     if (this.buffer) {
       this.again = true;
@@ -161,14 +161,14 @@ export class KvmStore {
     }
     this.buffer = [];
     try {
-      const [switches, machines, profiles] = await Promise.all([
+      const [switches, machines, presets] = await Promise.all([
         this.api.listSwitches(),
         this.api.listMachines(),
-        this.api.listProfiles(),
+        this.api.listPresets(),
       ]);
       replace(this.switches, switches);
       replace(this.machines, machines);
-      replace(this.profiles, profiles);
+      replace(this.presets, presets);
       for (const id of this.logs.keys()) if (!this.switches.has(id)) this.logs.delete(id);
       await Promise.all([...this.waited.keys()].map((id) => this.refreshRequest(id)));
       await Promise.all(
@@ -225,30 +225,30 @@ export class KvmStore {
       : Promise.resolve();
   }
 
-  /** Applies the profile: each of its switches, all or none. */
-  applyProfile(profileId: string): Promise<void> {
-    const profile = this.profiles.get(profileId);
-    return profile
-      ? this.requestAll("profiles", profile.inputs, () => this.api.requestProfile(profileId))
+  /** Applies the preset: each of its switches, all or none. */
+  applyPreset(presetId: string): Promise<void> {
+    const preset = this.presets.get(presetId);
+    return preset
+      ? this.requestAll("presets", preset.inputs, () => this.api.requestPreset(presetId))
       : Promise.resolve();
   }
 
-  /** The active input of each switch that shows one: what "New profile from current inputs" saves. */
+  /** The active input of each switch that shows one: what "New preset from current inputs" saves. */
   currentInputs(): SwitchTarget[] {
     return this.switchList()
       .filter((s) => s.state === "on" && s.activeInput !== null)
       .map((s) => ({ switchId: s.id, input: s.activeInput as number }));
   }
 
-  /** Saves the current inputs as a profile; the API's refusal (a taken name) is thrown. */
-  async saveCurrentAsProfile(name: string, idempotencyKey: string): Promise<Profile> {
-    const profile = await this.api.createProfile(
+  /** Saves the current inputs as a preset; the API's refusal (a taken name) is thrown. */
+  async saveCurrentAsPreset(name: string, idempotencyKey: string): Promise<Preset> {
+    const preset = await this.api.createPreset(
       { name, inputs: this.currentInputs() },
       idempotencyKey,
     );
-    this.profiles.set(profile.id, profile);
+    this.presets.set(preset.id, preset);
     this.changed();
-    return profile;
+    return preset;
   }
 
   /** Marks the store signed out (a 401 anywhere) or back once signed in. */
@@ -267,8 +267,8 @@ export class KvmStore {
     this.changed();
   }
 
-  putProfile(value: Profile): void {
-    this.profiles.set(value.id, value);
+  putPreset(value: Preset): void {
+    this.presets.set(value.id, value);
     this.changed();
   }
 
@@ -278,7 +278,7 @@ export class KvmStore {
   }
 
   private async requestAll(
-    slot: "machines" | "profiles",
+    slot: "machines" | "presets",
     targets: SwitchTarget[],
     ask: () => Promise<{ requests: { switchId: string; input: number; requestId: string }[] }>,
   ) {
@@ -389,13 +389,13 @@ export class KvmStore {
       case "machine.removed":
         this.machines.delete(event.id);
         break;
-      case "profile.changed": {
-        const { type: _, ...profile } = event;
-        this.profiles.set(profile.id, profile);
+      case "preset.changed": {
+        const { type: _, ...preset } = event;
+        this.presets.set(preset.id, preset);
         break;
       }
-      case "profile.removed":
-        this.profiles.delete(event.id);
+      case "preset.removed":
+        this.presets.delete(event.id);
         break;
       case "device-setup": {
         const { type: _, ...setup } = event;

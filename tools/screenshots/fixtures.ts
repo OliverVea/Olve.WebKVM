@@ -1,7 +1,7 @@
 /**
  * What the fake API answers, by `"METHOD /path"`; a view's own `api` goes over it. A call nothing answers fails the
  * run, naming it. Written by hand from the contract (src/spec/), like the API tests' wire shapes: the approved mock's
- * three switches (one of them unavailable), its machines and profiles, and the desk's serial log.
+ * three switches (one of them unavailable), its machines and presets, and the desk's serial log.
  */
 export const DESK = '0b5c6f1e-2f4a-4c37-9a51-6d1f3c2b8e01';
 export const RACK = '7d2e9a40-51c3-4b8e-8f06-2a9b4c7e1d52';
@@ -110,7 +110,7 @@ export const api: Record<string, unknown> = {
       inputs: on([DESK, 1], [USB, 1]),
     },
   ],
-  'GET /api/profiles': [
+  'GET /api/presets': [
     {
       id: 'b2f1d4e3-0000-4000-8000-000000000001',
       name: 'Laptop video, workstation USB',

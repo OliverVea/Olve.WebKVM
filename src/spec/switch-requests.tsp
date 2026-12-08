@@ -30,14 +30,14 @@ model SwitchRequestReceipt {
   requestId: SwitchRequestId;
 }
 
-/** An input of a switch: one a machine sits on, or one a profile sets. */
+/** An input of a switch: one a machine sits on, or one a preset sets. */
 model SwitchTarget {
   switchId: KvmSwitchId;
   input: Shared.KvmInput;
 }
 
 /**
- * Several switches were asked at once (a machine's "Switch all here", a profile applied): every request was accepted,
+ * Several switches were asked at once (a machine's "Switch all here", a preset applied): every request was accepted,
  * one per switch, and each goes on as a single request does.
  */
 model SwitchRequestsAccepted {
@@ -46,7 +46,7 @@ model SwitchRequestsAccepted {
 }
 
 model SwitchRequestsReceipt {
-  /** One per switch, in the order of the machine's or profile's `inputs`. */
+  /** One per switch, in the order of the machine's or preset's `inputs`. */
   requests: SwitchRequestRef[];
 }
 

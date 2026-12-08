@@ -32,7 +32,7 @@ export function requestMessage(error: unknown, name: string): string {
 }
 
 /**
- * Why "Switch all here" or a profile's apply was refused: nothing was switched. A problem names its switch by key
+ * Why "Switch all here" or a preset's apply was refused: nothing was switched. A problem names its switch by key
  * (`Switch 'desk-kvm' is off.`), which `nameOf` turns into the switch's name.
  */
 export function batchMessage(error: unknown, nameOf: (key: string) => string | null): string {

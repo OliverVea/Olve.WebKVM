@@ -2,7 +2,7 @@ using System.Text;
 using Olve.Utilities.Ids;
 using Olve.WebKVM.Devices;
 using Olve.WebKVM.Machines;
-using Olve.WebKVM.Profiles;
+using Olve.WebKVM.Presets;
 using Olve.WebKVM.Requests;
 using Olve.WebKVM.Switches;
 using Olve.WebKVM.Targets;
@@ -53,13 +53,13 @@ public sealed class SwitchSnapshotTests
     }
 
     [Test]
-    public async Task MachineAndProfileSnapshots_WriteAndRead()
+    public async Task MachineAndPresetSnapshots_WriteAndRead()
     {
         var kvm = Id.New<KvmSwitch>();
         IReadOnlyList<Machine> machines = [new(Id.New<Machine>(), "Laptop", [new SwitchTarget(kvm, 2)]), new(Id.New<Machine>(), "Gone", [])];
-        IReadOnlyList<Profile> profiles = [new(Id.New<Profile>(), "Work", [new SwitchTarget(kvm, 1), new SwitchTarget(Id.New<KvmSwitch>(), 3)])];
+        IReadOnlyList<Preset> presets = [new(Id.New<Preset>(), "Work", [new SwitchTarget(kvm, 1), new SwitchTarget(Id.New<KvmSwitch>(), 3)])];
 
         await Assert.That(TargetSnapshots.ReadMachines(TargetSnapshots.Write(machines))!).IsEquivalentTo(machines, TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(TargetSnapshots.ReadProfiles(TargetSnapshots.Write(profiles))!).IsEquivalentTo(profiles);
+        await Assert.That(TargetSnapshots.ReadPresets(TargetSnapshots.Write(presets))!).IsEquivalentTo(presets);
     }
 }

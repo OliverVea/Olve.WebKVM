@@ -8,8 +8,8 @@ import { base } from "./styles.js";
 
 /**
  * `<target-list kind="machines">` — each machine with where it sits ("Desk → 1 · USB → 1"), marked active when
- * every switch shows it, and "Switch all here". `<target-list kind="profiles">` — each profile with Apply, and
- * "New profile from current inputs", which asks for a name in place.
+ * every switch shows it, and "Switch all here". `<target-list kind="presets">` — each preset with Apply, and
+ * "New preset from current inputs", which asks for a name in place.
  */
 export class TargetList extends LiveElement {
   static readonly tagName = "target-list";
@@ -19,8 +19,8 @@ export class TargetList extends LiveElement {
   private nameNote = "";
   private idempotencyKey = newIdempotencyKey();
 
-  private get kind(): "machines" | "profiles" {
-    return this.getString("kind") === "profiles" ? "profiles" : "machines";
+  private get kind(): "machines" | "presets" {
+    return this.getString("kind") === "presets" ? "presets" : "machines";
   }
 
   protected styles(): string {
@@ -48,7 +48,7 @@ export class TargetList extends LiveElement {
   protected template(): string {
     const { store } = this.app;
     const machines = this.kind === "machines";
-    const sets = machines ? store.machineList() : store.profileList();
+    const sets = machines ? store.machineList() : store.presetList();
     const rows = sets
       .map((set) => {
         const active = machines && store.isActive(set.inputs);
@@ -65,17 +65,17 @@ export class TargetList extends LiveElement {
     const note = store.notes.get(this.kind);
     return `<div class="card">
       <div class="prof">${rows}${machines ? empty : ""}</div>
-      ${machines ? "" : this.newProfile()}
+      ${machines ? "" : this.newPreset()}
       ${note ? `<p class="note" role="status">${escapeHtml(note)}</p>` : ""}
     </div>`;
   }
 
-  private newProfile(): string {
+  private newPreset(): string {
     if (!this.naming) {
-      return `<button class="ghost" data-new data-focus="new">+ New profile from current inputs</button>`;
+      return `<button class="ghost" data-new data-focus="new">+ New preset from current inputs</button>`;
     }
     return `<form data-name>
-        <input aria-label="Profile name" placeholder="Name" maxlength="60" value="${escapeHtml(this.name)}" data-focus="name" required>
+        <input aria-label="Preset name" placeholder="Name" maxlength="60" value="${escapeHtml(this.name)}" data-focus="name" required>
         <button class="apply" type="submit">Save</button>
         <button class="cancel" type="button" data-cancel>Cancel</button>
       </form>
@@ -87,7 +87,7 @@ export class TargetList extends LiveElement {
     for (const button of this.queryAll<HTMLButtonElement>(".apply[data-id]")) {
       const id = button.dataset.id as string;
       button.addEventListener("click", () => {
-        void (this.kind === "machines" ? store.switchAllHere(id) : store.applyProfile(id));
+        void (this.kind === "machines" ? store.switchAllHere(id) : store.applyPreset(id));
       });
     }
     this.query("[data-new]")?.addEventListener("click", () => {
@@ -115,7 +115,7 @@ export class TargetList extends LiveElement {
     const name = this.name.trim();
     if (!name) return;
     try {
-      await this.app.store.saveCurrentAsProfile(name, this.idempotencyKey);
+      await this.app.store.saveCurrentAsPreset(name, this.idempotencyKey);
       this.naming = false;
       this.name = "";
       this.nameNote = "";

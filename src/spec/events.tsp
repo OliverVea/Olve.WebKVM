@@ -5,7 +5,7 @@ import "./switches.tsp";
 import "./switch-requests.tsp";
 import "./device-setups.tsp";
 import "./machines.tsp";
-import "./profiles.tsp";
+import "./presets.tsp";
 import "./switch-logs.tsp";
 
 using Http;
@@ -67,16 +67,16 @@ model MachineRemovedEvent {
   name: string;
 }
 
-/** A profile was added or changed (through its API, or a switch it set removed or lowered): the full profile. */
-model ProfileChangedEvent {
-  type: "profile.changed";
-  ...Profile;
+/** A preset was added or changed (through its API, or a switch it set removed or lowered): the full preset. */
+model PresetChangedEvent {
+  type: "preset.changed";
+  ...Preset;
 }
 
-/** A profile was removed; nothing more is sent for its id. */
-model ProfileRemovedEvent {
-  type: "profile.removed";
-  id: ProfileId;
+/** A preset was removed; nothing more is sent for its id. */
+model PresetRemovedEvent {
+  type: "preset.removed";
+  id: PresetId;
   name: string;
 }
 
@@ -92,7 +92,7 @@ model SwitchLogEvent {
 
 /**
  * Events may have been missed (a `Last-Event-ID` that is not the latest event's: from another epoch, older,
- * or not one this run issued): re-read `GET /api/switches`, `GET /api/machines`, `GET /api/profiles`, any request
+ * or not one this run issued): re-read `GET /api/switches`, `GET /api/machines`, `GET /api/presets`, any request
  * being waited on, and each log being shown: `GET /api/switches/{id}/log` with `after` the last line you have.
  */
 model StreamResync {
@@ -125,8 +125,8 @@ union KvmEvent {
   @TypeSpec.Events.contentType("application/json") `device-setup`: DeviceSetupEvent,
   @TypeSpec.Events.contentType("application/json") `machine.changed`: MachineChangedEvent,
   @TypeSpec.Events.contentType("application/json") `machine.removed`: MachineRemovedEvent,
-  @TypeSpec.Events.contentType("application/json") `profile.changed`: ProfileChangedEvent,
-  @TypeSpec.Events.contentType("application/json") `profile.removed`: ProfileRemovedEvent,
+  @TypeSpec.Events.contentType("application/json") `preset.changed`: PresetChangedEvent,
+  @TypeSpec.Events.contentType("application/json") `preset.removed`: PresetRemovedEvent,
   @TypeSpec.Events.contentType("application/json") `switch.log`: SwitchLogEvent,
   @TypeSpec.Events.contentType("application/json") resync: StreamResync,
 }
@@ -135,7 +135,7 @@ union KvmEvent {
 interface Events {
   /**
    * The live state as server-sent events: `hello` first, then a `switch.state`, `switch.removed`,
-   * `switch-request`, `device-setup`, `machine.changed`, `machine.removed`, `profile.changed`, `profile.removed` or
+   * `switch-request`, `device-setup`, `machine.changed`, `machine.removed`, `preset.changed`, `preset.removed` or
    * `switch.log` per change, and a `heartbeat` while idle. Ids are `<epoch>-<seq>` and nothing is
    * replayed: a reconnect whose `Last-Event-ID` is not the latest event's id (from another epoch, older, or
    * not one this run issued) gets `resync` after `hello`. A client 256 events behind is disconnected and re-reads on reconnect. The stream

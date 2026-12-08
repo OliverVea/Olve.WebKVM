@@ -1,7 +1,7 @@
 using Olve.Utilities.AsyncOnStartup;
 using Olve.Utilities.Stores;
 using Olve.WebKVM.Machines;
-using Olve.WebKVM.Profiles;
+using Olve.WebKVM.Presets;
 using Olve.WebKVM.Stores;
 using Olve.WebKVM.Switches;
 
@@ -10,7 +10,7 @@ namespace Olve.WebKVM.Targets;
 public static class TargetServices
 {
     /// <summary>
-    /// Machines and profiles: their stores (persisted, <c>machines.json</c> and <c>profiles.json</c>), the catalogs that
+    /// Machines and presets: their stores (persisted, <c>machines.json</c> and <c>presets.json</c>), the catalogs that
     /// write them, and <see cref="SwitchReferences"/>, which keeps them to the switches there are. Needs
     /// <see cref="KvmServices.AddKvmServices"/>.
     /// </summary>
@@ -28,16 +28,16 @@ public static class TargetServices
             deserialize: TargetSnapshots.ReadMachines,
             mode: storage);
 
-        services.AddSingleton(new EntityStore<Profile>([]));
-        services.AddSingleton(provider => new TargetSetCatalog<Profile>(
-            provider.GetRequiredService<EntityStore<Profile>>(),
+        services.AddSingleton(new EntityStore<Preset>([]));
+        services.AddSingleton(provider => new TargetSetCatalog<Preset>(
+            provider.GetRequiredService<EntityStore<Preset>>(),
             provider.GetRequiredService<EntityStore<KvmSwitch>>(),
-            "profile"));
-        services.AddSingleton<ProfileCreateReplays>();
-        services.AddEntityStorePersistence<Profile>(
-            key: "profiles.json",
+            "preset"));
+        services.AddSingleton<PresetCreateReplays>();
+        services.AddEntityStorePersistence<Preset>(
+            key: "presets.json",
             serialize: TargetSnapshots.Write,
-            deserialize: TargetSnapshots.ReadProfiles,
+            deserialize: TargetSnapshots.ReadPresets,
             mode: storage);
 
         services.AddSingleton<IAsyncOnStartup, SwitchReferences>();

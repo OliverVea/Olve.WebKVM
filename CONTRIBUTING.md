@@ -11,9 +11,9 @@ src/
 │   │   ├── Configuration/              Host, logging, auth, telemetry, API wiring, the error writer
 │   │   ├── Switches/                   The switches (runtime configuration through the API, persisted), their observed state (SwitchMonitor) and endpoints
 │   │   ├── Requests/                   Switch requests: accepted (202), pressed one at a time per switch, in memory; several at once (SwitchRequestBatch)
-│   │   ├── Targets/                    What machines and profiles share: the catalog that checks and writes them, create replays
+│   │   ├── Targets/                    What machines and presets share: the catalog that checks and writes them, create replays
 │   │   ├── Machines/                   Machines: a computer and the input it sits on in each switch; "Switch all here"
-│   │   ├── Profiles/                   Profiles: an input per switch for any of them, applied at once
+│   │   ├── Presets/                    Presets: an input per switch for any of them, applied at once
 │   │   ├── Drivers/                    IKvmDriver, the XIAO link: in-memory, and ESPHome (the XIAOs' web servers)
 │   │   ├── Streaming/                  GET /api/events: the broadcaster and the store-change registration that feeds it
 │   │   ├── Stores/                     EntityStore snapshot persistence
@@ -103,7 +103,7 @@ requests and the create retries (`Idempotency-Key`) are never persisted: after a
 `connection` reads each switch's `Address` as an ESPHome connection (`SwitchSnapshots`). The devices persist the
 same way (`devices.json`: each device's switch, the SHA-256 of its credential, its last firmware, and `RevokedAt`
 for a revoked one, kept as a tombstone); device setups are memory only, so a restart ends every open one.
-Machines and profiles persist the same way (`machines.json`, `profiles.json`), written only by their
+Machines and presets persist the same way (`machines.json`, `presets.json`), written only by their
 `TargetSetCatalog` so names stay unique whatever the case; `SwitchReferences` drops a removed switch from them,
 and the inputs a switch no longer has, at startup too. A switch's log is memory only.
 
@@ -115,8 +115,8 @@ changes (unavailable meanwhile), and stops when one is removed. It is the one pl
 5 s, doubled for each further attempt that brings nothing, up to 30 s. `GET /api/switches` and the 503 check
 read that store; nothing reads a XIAO on a request. Handlers never publish events: `ChangeEventRegistration`
 maps the switch, observation and request stores' changes to `switch.state`, `switch.removed` and
-`switch-request`, the machine and profile stores' to `machine.changed`/`machine.removed` and
-`profile.changed`/`profile.removed`, and each new log line to `switch.log`, and `ChangeBroadcaster` fans them out to `GET /api/events` (ids `<epoch>-<seq>`, no replay,
+`switch-request`, the machine and preset stores' to `machine.changed`/`machine.removed` and
+`preset.changed`/`preset.removed`, and each new log line to `switch.log`, and `ChangeBroadcaster` fans them out to `GET /api/events` (ids `<epoch>-<seq>`, no replay,
 `resync` for a `Last-Event-ID` it can't vouch for, a client 256 events behind disconnected). Removing a switch
 fails its waiting and pressing requests (`switch-removed`) before its `switch.removed`. Startup order: the
 registration, then the monitor, then `SwitchReferences`.
@@ -187,10 +187,10 @@ Nothing generated is committed. There is no C# client: the API tests talk raw HT
 | GET, POST | `/api/machines` | Yes | The machines by name; add one (`Idempotency-Key`): 201, or 400/404/409 |
 | GET, PUT, DELETE | `/api/machines/{id}` | Yes | One machine; replace it (400/404/409); remove it (204, or 404) |
 | POST | `/api/machines/{id}/requests` | Yes | "Switch all here": 202 with a request per switch, or 400/404/503 with none asked |
-| GET, POST | `/api/profiles` | Yes | The profiles by name; add one (`Idempotency-Key`): 201, or 400/404/409 |
-| GET, PUT, DELETE | `/api/profiles/{id}` | Yes | One profile; replace it (400/404/409); remove it (204, or 404) |
-| POST | `/api/profiles/{id}/requests` | Yes | Apply it: 202 with a request per switch, or 400/404/503 with none asked |
-| GET | `/api/events` | Yes | Server-sent events: `hello`, `switch.state`, `switch.removed`, `switch-request`, `switch.log`, `machine.changed`, `machine.removed`, `profile.changed`, `profile.removed`, `device-setup`, `resync`, `heartbeat` |
+| GET, POST | `/api/presets` | Yes | The presets by name; add one (`Idempotency-Key`): 201, or 400/404/409 |
+| GET, PUT, DELETE | `/api/presets/{id}` | Yes | One preset; replace it (400/404/409); remove it (204, or 404) |
+| POST | `/api/presets/{id}/requests` | Yes | Apply it: 202 with a request per switch, or 400/404/503 with none asked |
+| GET | `/api/events` | Yes | Server-sent events: `hello`, `switch.state`, `switch.removed`, `switch-request`, `switch.log`, `machine.changed`, `machine.removed`, `preset.changed`, `preset.removed`, `device-setup`, `resync`, `heartbeat` |
 | GET | `/device/link` | Device or setup code | The device link's WebSocket (not a contract operation; `docs/STANDARDS.md`) |
 | GET | `/openapi/v1.json` | No | The OpenAPI document |
 

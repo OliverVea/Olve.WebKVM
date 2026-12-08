@@ -8,11 +8,11 @@ import {
   machinesList,
   machinesRequest,
   machinesUpdate,
-  profilesCreate,
-  profilesDelete,
-  profilesList,
-  profilesRequest,
-  profilesUpdate,
+  presetsCreate,
+  presetsDelete,
+  presetsList,
+  presetsRequest,
+  presetsUpdate,
   switchesCreate,
   switchesDelete,
   switchesList,
@@ -33,8 +33,8 @@ import type {
   Machine,
   MachineSettings,
   NewSwitch,
-  Profile,
-  ProfileSettings,
+  Preset,
+  PresetSettings,
   SwitchLog,
   SwitchRequest,
   SwitchRequestsReceipt,
@@ -65,21 +65,21 @@ export interface EventConnection {
 export interface KvmApi {
   listSwitches(): Promise<KvmSwitch[]>;
   listMachines(): Promise<Machine[]>;
-  listProfiles(): Promise<Profile[]>;
+  listPresets(): Promise<Preset[]>;
   getRequest(requestId: string): Promise<SwitchRequest>;
   getLog(switchId: string, after?: string): Promise<SwitchLog>;
   requestInput(switchId: string, input: number): Promise<string>;
   requestMachine(machineId: string): Promise<SwitchRequestsReceipt>;
-  requestProfile(profileId: string): Promise<SwitchRequestsReceipt>;
+  requestPreset(presetId: string): Promise<SwitchRequestsReceipt>;
   createSwitch(body: NewSwitch, idempotencyKey: string): Promise<KvmSwitch>;
   updateSwitch(id: string, body: SwitchSettings): Promise<KvmSwitch>;
   deleteSwitch(id: string): Promise<void>;
   createMachine(body: MachineSettings, idempotencyKey: string): Promise<Machine>;
   updateMachine(id: string, body: MachineSettings): Promise<Machine>;
   deleteMachine(id: string): Promise<void>;
-  createProfile(body: ProfileSettings, idempotencyKey: string): Promise<Profile>;
-  updateProfile(id: string, body: ProfileSettings): Promise<Profile>;
-  deleteProfile(id: string): Promise<void>;
+  createPreset(body: PresetSettings, idempotencyKey: string): Promise<Preset>;
+  updatePreset(id: string, body: PresetSettings): Promise<Preset>;
+  deletePreset(id: string): Promise<void>;
   resetDevice(switchId: string): Promise<void>;
   updateDevice(switchId: string): Promise<void>;
   createSetup(body: DeviceSetupSettings): Promise<IssuedDeviceSetup>;
@@ -97,14 +97,14 @@ export function createKvmApi(client: ApiClient): KvmApi {
   return {
     listSwitches: () => unwrap(switchesList({ client })),
     listMachines: () => unwrap(machinesList({ client })),
-    listProfiles: () => unwrap(profilesList({ client })),
+    listPresets: () => unwrap(presetsList({ client })),
     getRequest: (requestId) => unwrap(switchRequestsGet({ client, path: { requestId } })),
     getLog: (id, after) =>
       unwrap(switchLogsGet({ client, path: { id }, query: after ? { after } : undefined })),
     requestInput: async (id, input) =>
       (await unwrap(switchesRequest({ client, path: { id }, body: { input } }))).requestId,
     requestMachine: (id) => unwrap(machinesRequest({ client, path: { id } })),
-    requestProfile: (id) => unwrap(profilesRequest({ client, path: { id } })),
+    requestPreset: (id) => unwrap(presetsRequest({ client, path: { id } })),
     createSwitch: (body, key) =>
       unwrap(switchesCreate({ client, body, headers: { "Idempotency-Key": key } })),
     updateSwitch: (id, body) => unwrap(switchesUpdate({ client, path: { id }, body })),
@@ -117,11 +117,11 @@ export function createKvmApi(client: ApiClient): KvmApi {
     deleteMachine: async (id) => {
       await unwrap(machinesDelete({ client, path: { id } }));
     },
-    createProfile: (body, key) =>
-      unwrap(profilesCreate({ client, body, headers: { "Idempotency-Key": key } })),
-    updateProfile: (id, body) => unwrap(profilesUpdate({ client, path: { id }, body })),
-    deleteProfile: async (id) => {
-      await unwrap(profilesDelete({ client, path: { id } }));
+    createPreset: (body, key) =>
+      unwrap(presetsCreate({ client, body, headers: { "Idempotency-Key": key } })),
+    updatePreset: (id, body) => unwrap(presetsUpdate({ client, path: { id }, body })),
+    deletePreset: async (id) => {
+      await unwrap(presetsDelete({ client, path: { id } }));
     },
     resetDevice: async (id) => {
       await unwrap(switchesResetDevice({ client, path: { id } }));

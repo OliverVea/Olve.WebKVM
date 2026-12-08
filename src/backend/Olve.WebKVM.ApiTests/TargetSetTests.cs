@@ -3,8 +3,8 @@ using System.Net.Http.Json;
 
 namespace Olve.WebKVM.ApiTests;
 
-// Machines and profiles share their shape and rules. Safe against any target: every switch is a TestSwitch, every
-// machine and profile is a TestTargetSet, all deleted again; only the in-process or MayPress target presses.
+// Machines and presets share their shape and rules. Safe against any target: every switch is a TestSwitch, every
+// machine and preset is a TestTargetSet, all deleted again; only the in-process or MayPress target presses.
 [ClassDataSource<ApiTarget>(Shared = SharedType.PerTestSession)]
 public class TargetSetTests(ApiTarget target)
 {
@@ -12,7 +12,7 @@ public class TargetSetTests(ApiTarget target)
 
     [Test]
     [Arguments("machines")]
-    [Arguments("profiles")]
+    [Arguments("presets")]
     public async Task Create_Returns201WithItsLocation_ThenGetListAndPutAnswerIt(string kind)
     {
         using var client = target.CreateAuthenticatedClient();
@@ -36,7 +36,7 @@ public class TargetSetTests(ApiTarget target)
 
     [Test]
     [Arguments("machines", "machine")]
-    [Arguments("profiles", "profile")]
+    [Arguments("presets", "preset")]
     public async Task Create_ANameTakenWhateverTheCase_Returns409(string kind, string noun)
     {
         using var client = target.CreateAuthenticatedClient();
@@ -52,7 +52,7 @@ public class TargetSetTests(ApiTarget target)
 
     [Test]
     [Arguments("machines")]
-    [Arguments("profiles")]
+    [Arguments("presets")]
     public async Task Create_AnUnknownSwitch_Returns404_AndABadInput400(string kind)
     {
         using var client = target.CreateAuthenticatedClient();
@@ -99,7 +99,7 @@ public class TargetSetTests(ApiTarget target)
 
     [Test]
     [Arguments("machines")]
-    [Arguments("profiles")]
+    [Arguments("presets")]
     public async Task Delete_Returns204_ThenGetAndARepeat404(string kind)
     {
         using var client = target.CreateAuthenticatedClient();
@@ -117,7 +117,7 @@ public class TargetSetTests(ApiTarget target)
 
     [Test]
     [Arguments("machines")]
-    [Arguments("profiles")]
+    [Arguments("presets")]
     public async Task SwitchRemoved_IsDroppedFromIt(string kind)
     {
         using var client = target.CreateAuthenticatedClient();
@@ -133,7 +133,7 @@ public class TargetSetTests(ApiTarget target)
 
     [Test]
     [Arguments("machines")]
-    [Arguments("profiles")]
+    [Arguments("presets")]
     public async Task Request_UnknownId_Returns404(string kind)
     {
         using var client = target.CreateAuthenticatedClient();
@@ -145,7 +145,7 @@ public class TargetSetTests(ApiTarget target)
 
     [Test]
     [Arguments("machines")]
-    [Arguments("profiles")]
+    [Arguments("presets")]
     public async Task Request_AnUnreachableSwitch_Returns503_AndAsksNone(string kind)
     {
         Skip.When(target.MayPress, "Every switch connects on this target.");
@@ -161,7 +161,7 @@ public class TargetSetTests(ApiTarget target)
 
     [Test]
     [Arguments("machines")]
-    [Arguments("profiles")]
+    [Arguments("presets")]
     public async Task Request_EverySwitchOn_Returns202_WithARequestPerSwitch_ThatEndsDone(string kind)
     {
         Skip.Unless(target.MayPress, $"Presses a switch: runs in process, or with {ApiTarget.MayPressVariable}=1.");

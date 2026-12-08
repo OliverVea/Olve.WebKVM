@@ -242,8 +242,8 @@ interface Switches {
    * Replaces a switch's configuration; a repeat leaves it as it is. A new `connection.address` or `readsState`
    * makes the switch `unavailable` and reconnects to the XIAO at the address. Requests already accepted carry on
    * under the new configuration: a press goes to the XIAO at the new address, and one the switch can't take
-   * fails as any press does. A lowered `inputCount` drops the inputs above it from every machine and profile
-   * (`machine.changed`, `profile.changed`, after the `switch.state`). 400 for an invalid field, a label for an input
+   * fails as any press does. A lowered `inputCount` drops the inputs above it from every machine and preset
+   * (`machine.changed`, `preset.changed`, after the `switch.state`). 400 for an invalid field, a label for an input
    * the switch doesn't have or two for one input, or a `connection` for a device switch; 409 when another switch has
    * the key.
    */
@@ -258,7 +258,7 @@ interface Switches {
    * `switch-removed`; so does a `pressing` one, whose press may already have reached the XIAO and can't
    * be taken back. On `GET /api/events` their `failed` comes before the `switch.removed`. Its requests
    * stay readable at `GET /api/switch-requests/{requestId}` for the usual few minutes. The switch is dropped from
-   * every machine and profile (`machine.changed`, `profile.changed`, after the `switch.removed`), and its log is
+   * every machine and preset (`machine.changed`, `preset.changed`, after the `switch.removed`), and its log is
    * forgotten. A repeat answers 404.
    * A device switch (`connection.kind` `device`): its credential is revoked, and its device is told to reset to
    * setup, now if it is connected, else when it next connects.

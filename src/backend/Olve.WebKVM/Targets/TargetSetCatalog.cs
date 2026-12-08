@@ -7,7 +7,7 @@ using Olve.WebKVM.Switches;
 namespace Olve.WebKVM.Targets;
 
 /// <summary>
-/// Adds, replaces and removes machines or profiles: the one writer of their store, so names stay unique whatever the
+/// Adds, replaces and removes machines or presets: the one writer of their store, so names stay unique whatever the
 /// case and every input is one its switch has. A removed switch, or one with fewer inputs, is dropped from them here
 /// (<see cref="SwitchReferences"/>); the store's events publish each change.
 /// </summary>
@@ -16,7 +16,7 @@ public sealed class TargetSetCatalog<T>(EntityStore<T> store, EntityStore<KvmSwi
 {
     private readonly Lock _lock = new();
 
-    /// <summary>"machine" or "profile", as problems name it.</summary>
+    /// <summary>"machine" or "preset", as problems name it.</summary>
     public string Noun => noun;
 
     /// <summary>Every set, by name.</summary>

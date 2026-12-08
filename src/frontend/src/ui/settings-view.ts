@@ -6,7 +6,7 @@ import type { KvmSwitch, SwitchTarget } from "../kvm/types.js";
 import { LiveElement } from "./live-element.js";
 import { base } from "./styles.js";
 
-type Section = "switches" | "machines" | "profiles";
+type Section = "switches" | "machines" | "presets";
 
 interface SwitchForm {
   key: string;
@@ -22,13 +22,13 @@ interface TargetForm {
   inputs: Record<string, number>;
 }
 
-/** What is being edited: a new or existing switch, machine or profile (`id` null for a new one). */
+/** What is being edited: a new or existing switch, machine or preset (`id` null for a new one). */
 type Editing =
   | { section: "switches"; id: string | null; form: SwitchForm }
-  | { section: "machines" | "profiles"; id: string | null; form: TargetForm };
+  | { section: "machines" | "presets"; id: string | null; form: TargetForm };
 
 /**
- * `<settings-view>` — the switches, machines and profiles: add, change and remove each; a device switch's device
+ * `<settings-view>` — the switches, machines and presets: add, change and remove each; a device switch's device
  * reset to setup or offered new firmware; Add device. A remove, and a device reset, asks once more in place.
  */
 export class SettingsView extends LiveElement {
@@ -65,7 +65,7 @@ export class SettingsView extends LiveElement {
   protected template(): string {
     return `<div class="grid">
       <div>${this.switchesSection()}</div>
-      <div>${this.targetSection("machines")}${this.targetSection("profiles")}</div>
+      <div>${this.targetSection("machines")}${this.targetSection("presets")}</div>
     </div>`;
   }
 
@@ -150,12 +150,12 @@ export class SettingsView extends LiveElement {
     </form>`;
   }
 
-  // --- machines and profiles ----------------------------------------------------------------
+  // --- machines and presets ----------------------------------------------------------------
 
-  private targetSection(section: "machines" | "profiles"): string {
+  private targetSection(section: "machines" | "presets"): string {
     const { store } = this.app;
-    const sets = section === "machines" ? store.machineList() : store.profileList();
-    const noun = section === "machines" ? "machine" : "profile";
+    const sets = section === "machines" ? store.machineList() : store.presetList();
+    const noun = section === "machines" ? "machine" : "preset";
     const rows = sets
       .map((set) =>
         this.editing?.section === section && this.editing.id === set.id
@@ -174,7 +174,7 @@ export class SettingsView extends LiveElement {
         ? this.targetForm(section, this.editing.form)
         : "";
     const note = this.notes[section];
-    return `<section><h2>${section === "machines" ? "Machines" : "Profiles"}</h2><div class="card"><div class="stack-rows">
+    return `<section><h2>${section === "machines" ? "Machines" : "Presets"}</h2><div class="card"><div class="stack-rows">
       ${rows}${adding}
       ${adding ? "" : `<button class="ghost" data-add="${section}" data-focus="add-${section}">+ Add ${noun}</button>`}
     </div>${note ? `<p class="note" role="status">${escapeHtml(note)}</p>` : ""}</div></section>`;
@@ -191,7 +191,7 @@ export class SettingsView extends LiveElement {
       .join("  ·  ");
   }
 
-  private targetForm(section: "machines" | "profiles", form: TargetForm): string {
+  private targetForm(section: "machines" | "presets", form: TargetForm): string {
     const { store } = this.app;
     const switches = store
       .switchList()
@@ -292,7 +292,7 @@ export class SettingsView extends LiveElement {
       };
     } else {
       const set = id
-        ? (section === "machines" ? store.machines : store.profiles).get(id)
+        ? (section === "machines" ? store.machines : store.presets).get(id)
         : undefined;
       this.editing = {
         section,
@@ -382,10 +382,10 @@ export class SettingsView extends LiveElement {
               : await api.createMachine(body, this.idempotencyKey),
           );
         } else {
-          store.putProfile(
+          store.putPreset(
             editing.id
-              ? await api.updateProfile(editing.id, body)
-              : await api.createProfile(body, this.idempotencyKey),
+              ? await api.updatePreset(editing.id, body)
+              : await api.createPreset(body, this.idempotencyKey),
           );
         }
       }
@@ -407,7 +407,7 @@ export class SettingsView extends LiveElement {
         ? api.deleteSwitch(id)
         : section === "machines"
           ? api.deleteMachine(id)
-          : api.deleteProfile(id));
+          : api.deletePreset(id));
       this.notes[section] = "";
     } catch (error) {
       this.notes[section] = errorMessage(error);
