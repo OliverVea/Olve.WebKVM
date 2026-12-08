@@ -4,6 +4,8 @@ import "@typespec/http";
 import "./errors.tsp";
 import "./instance.tsp";
 import "./messages.tsp";
+import "./switches.tsp";
+import "./profiles.tsp";
 
 using Http;
 

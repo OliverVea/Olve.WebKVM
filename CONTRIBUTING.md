@@ -10,6 +10,9 @@ src/
 │   ├── Olve.WebKVM/              The server (minimal API on the generated surface, Native AOT)
 │   │   ├── Configuration/              Host, logging, auth, telemetry, API wiring, the error writer
 │   │   ├── Messages/                   The worked example: message CRUD
+│   │   ├── Switches/                   The configured switches (Kvm:Switches), their store and endpoints
+│   │   ├── Profiles/                   Profiles: the input each switch goes to, applied at once
+│   │   ├── Drivers/                    IKvmDriver, the XIAO link: in-memory, and the ESPHome stub
 │   │   ├── Stores/                     EntityStore snapshot persistence
 │   │   └── Health/                     /health
 │   ├── Olve.WebKVM.UnitTests/    Unit tests (TUnit + Rocks)
@@ -65,15 +68,20 @@ Sources, highest first: command-line args (`--Port 9090`), user secrets (`dotnet
 | `OpenTelemetry:Headers` | — | OTLP headers, `k1=v1,k2=v2`, e.g. a backend's API key |
 | `Storage:Mode` | `Ephemeral` | `Ephemeral` (in-memory) or `Persistent` (snapshot to disk) |
 | `Storage:Directory` | `data` | Directory for `Persistent` snapshots |
+| `Kvm:Driver` | `InMemory` | `InMemory` (no hardware) or `EspHome` (the XIAOs' ESPHome web servers; a stub that contacts nothing yet) |
+| `Kvm:Switches:<key>:Name` | `<key>` | The switch's display name |
+| `Kvm:Switches:<key>:Inputs` | `4` | The switch's input count, 1 to 4 |
+| `Kvm:Switches:<key>:Address` | — | The XIAO's ESPHome web server, e.g. `http://<host>.local`; set per deployment |
 
 **Telemetry.** Deployed, the app writes JSON log lines to stdout and the homelab's node collector ships
 them to OpenObserve; the app holds no telemetry credentials. OTLP export is off by default; the chart's
 `telemetry` value turns it on (`exporter: otlp`, `endpoint`, `protocol`, and `headers` from a Secret).
 
-**Persistence.** `Messages` is backed by an in-memory `EntityStore<Message>`. `Storage:Mode=Persistent`
-loads it on startup and saves a debounced JSON snapshot to `Storage:Directory` (`FileSnapshotStore`,
-wired in `Messages/MessageServices.cs`). Everything sits behind the `ISnapshotStore` seam (`Stores/`), so
-moving to S3 or a database is a swap at registration.
+**Persistence.** `Messages`, the switches and the profiles are in-memory `EntityStore`s. `Storage:Mode=Persistent`
+loads them on startup and saves a debounced JSON snapshot of each to `Storage:Directory` (`FileSnapshotStore`,
+wired in `Stores/StorageServices.cs`). Everything sits behind the `ISnapshotStore` seam (`Stores/`), so
+moving to S3 or a database is a swap at registration. A switch keeps its id across restarts by its
+`Kvm:Switches` key, so a persisted profile keeps pointing at it.
 
 ## The contract
 

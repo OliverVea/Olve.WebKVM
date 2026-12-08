@@ -1,5 +1,8 @@
 using Olve.WebKVM.Configuration;
 using Olve.WebKVM.Messages;
+using Olve.WebKVM.Profiles;
+using Olve.WebKVM.Stores;
+using Olve.WebKVM.Switches;
 using Olve.Utilities.AsyncOnStartup;
 using Olve.Utilities.Stores;
 
@@ -10,7 +13,10 @@ builder.ConfigureLogging();
 builder.ConfigureAuthentication();
 builder.ConfigureTelemetry();
 builder.Services.AddApi();
-builder.Services.AddMessageServices(builder.Configuration);
+var storage = builder.Services.AddSnapshotStorage(builder.Configuration);
+builder.Services.AddMessageServices(storage);
+builder.Services.AddKvmServices(builder.Configuration, storage);
+builder.Services.AddProfileServices(storage);
 
 var app = builder.Build();
 
