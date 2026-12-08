@@ -19,6 +19,10 @@ reason. Back a rule with a test where possible.
   client as a `Problem[]` body (`src/spec/errors.tsp`).
 - A missing resource (unknown id or key) MUST answer the declared 404; any other problem answers
   400.
+- Where a device is the problem, WebKVM answers the fitting status instead of 400: 503 when a switch
+  can't take a request now (tagged `kvm-off`, `kvm-starting` or `xiao-unreachable`, with `Retry-After`
+  when the wait is known), 504 when it waits on a device that doesn't answer in time. The body is still
+  the `Problem[]`.
 - Request bodies MUST be constrained in the contract (`@minLength`, `@maxLength`, …), so a handler
   only sees input that meets them; a rule the contract can't state goes in a validator the handler
   calls first.

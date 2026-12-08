@@ -6,7 +6,7 @@ namespace Olve.WebKVM.Switches;
 
 /// <summary>
 /// Makes the switch store match <c>Kvm:Switches</c> once the persister has loaded it: a known key keeps
-/// its id (so profiles still point at it) and takes the configured name and inputs; a new key gets a new
+/// its id (so a client's ids stay valid) and takes the configured name and inputs; a new key gets a new
 /// id; a key no longer configured is removed.
 /// </summary>
 public sealed class KvmSwitchSeeder(EntityStore<KvmSwitch> store, KvmSettings settings, ILogger<KvmSwitchSeeder> logger) : IAsyncOnStartup

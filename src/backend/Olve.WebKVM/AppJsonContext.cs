@@ -1,7 +1,6 @@
 using System.Text.Json.Serialization;
 using Olve.Utilities.Ids;
 using Olve.WebKVM.Messages;
-using Olve.WebKVM.Profiles;
 using Olve.WebKVM.Switches;
 
 namespace Olve.WebKVM;
@@ -15,8 +14,4 @@ namespace Olve.WebKVM;
 [JsonSerializable(typeof(KvmSwitch))]
 [JsonSerializable(typeof(IReadOnlyList<KvmSwitch>))]
 [JsonSerializable(typeof(Id<KvmSwitch>))]
-[JsonSerializable(typeof(Profile))]
-[JsonSerializable(typeof(ProfileInput))]
-[JsonSerializable(typeof(IReadOnlyList<Profile>))]
-[JsonSerializable(typeof(Id<Profile>))]
 internal partial class AppJsonContext : JsonSerializerContext;

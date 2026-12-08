@@ -25,3 +25,14 @@ model NotFound {
   @statusCode status: 404;
   @body problems: Problem[];
 }
+
+/** A device the request needs can't take it now; the problems' tags say why. */
+@error
+model ServiceUnavailable {
+  @statusCode status: 503;
+
+  /** Seconds to wait before retrying; sent only when the wait is known. */
+  @header("Retry-After") retryAfter?: int32;
+
+  @body problems: Problem[];
+}

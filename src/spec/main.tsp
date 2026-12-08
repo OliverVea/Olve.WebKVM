@@ -5,7 +5,7 @@ import "./errors.tsp";
 import "./instance.tsp";
 import "./messages.tsp";
 import "./switches.tsp";
-import "./profiles.tsp";
+import "./switch-requests.tsp";
 
 using Http;
 

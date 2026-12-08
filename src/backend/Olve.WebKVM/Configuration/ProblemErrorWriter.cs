@@ -19,13 +19,15 @@ public sealed class ProblemErrorWriter : IApiErrorWriter
 public static class ProblemMapping
 {
     public static IReadOnlyList<Problem> ToContract(this IEnumerable<ResultProblem> problems) =>
-        [.. problems.Select(p => new Problem
-        {
-            Message = p.FormattedMessage,
-            Tags = p.Tags,
-            Severity = p.Severity,
-            IsRetryable = p.IsRetryable,
-            Source = p.Source,
-            ExceptionSummary = p.ExceptionSummary,
-        })];
+        [.. problems.Select(p => p.ToContract())];
+
+    public static Problem ToContract(this ResultProblem problem) => new()
+    {
+        Message = problem.FormattedMessage,
+        Tags = problem.Tags,
+        Severity = problem.Severity,
+        IsRetryable = problem.IsRetryable,
+        Source = problem.Source,
+        ExceptionSummary = problem.ExceptionSummary,
+    };
 }

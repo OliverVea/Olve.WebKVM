@@ -6,7 +6,7 @@ namespace Olve.WebKVM.Switches;
 
 /// <summary>
 /// One configured switch. <see cref="Key"/> ties it to its <c>Kvm:Switches:&lt;key&gt;</c> config; the id
-/// is kept across restarts (with persistent storage) so profiles keep pointing at it.
+/// is kept across restarts (with persistent storage). Its observed state is never stored.
 /// </summary>
 public sealed record KvmSwitch(Id<KvmSwitch> Id, string Key, string Name, int InputCount) : IHasId<Id<KvmSwitch>>
 {

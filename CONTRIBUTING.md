@@ -11,7 +11,7 @@ src/
 │   │   ├── Configuration/              Host, logging, auth, telemetry, API wiring, the error writer
 │   │   ├── Messages/                   The worked example: message CRUD
 │   │   ├── Switches/                   The configured switches (Kvm:Switches), their store and endpoints
-│   │   ├── Profiles/                   Profiles: the input each switch goes to, applied at once
+│   │   ├── Requests/                   Switch requests: accepted (202), pressed one at a time per switch, in memory
 │   │   ├── Drivers/                    IKvmDriver, the XIAO link: in-memory, and the ESPHome stub
 │   │   ├── Stores/                     EntityStore snapshot persistence
 │   │   └── Health/                     /health
@@ -77,11 +77,12 @@ Sources, highest first: command-line args (`--Port 9090`), user secrets (`dotnet
 them to OpenObserve; the app holds no telemetry credentials. OTLP export is off by default; the chart's
 `telemetry` value turns it on (`exporter: otlp`, `endpoint`, `protocol`, and `headers` from a Secret).
 
-**Persistence.** `Messages`, the switches and the profiles are in-memory `EntityStore`s. `Storage:Mode=Persistent`
+**Persistence.** `Messages` and the switches are in-memory `EntityStore`s. `Storage:Mode=Persistent`
 loads them on startup and saves a debounced JSON snapshot of each to `Storage:Directory` (`FileSnapshotStore`,
 wired in `Stores/StorageServices.cs`). Everything sits behind the `ISnapshotStore` seam (`Stores/`), so
 moving to S3 or a database is a swap at registration. A switch keeps its id across restarts by its
-`Kvm:Switches` key, so a persisted profile keeps pointing at it.
+`Kvm:Switches` key. A switch's observed state and the switch requests are never persisted: after a
+restart a switch is `unknown` until its XIAO reports, and no press survives.
 
 ## The contract
 

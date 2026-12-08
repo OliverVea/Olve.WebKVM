@@ -15,6 +15,8 @@ public sealed record AuthConfigBody(string? Authority, string? ClientId, string 
 
 public sealed record ProblemBody(string Message);
 
+public sealed record SwitchBody(Guid Id, string Key, string Name, int InputCount, string State, int? ActiveInput);
+
 public static class Wire
 {
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);

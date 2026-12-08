@@ -7,7 +7,7 @@ using Olve.WebKVM.Switches;
 namespace Olve.WebKVM.Drivers;
 
 /// <summary>
-/// A driver with no hardware: each switch is a number in memory, starting at input 1. The default
+/// A driver with no hardware: each switch is on, its input a number in memory starting at 1. The default
 /// (<c>Kvm:Driver</c>) until <see cref="EspHomeKvmDriver"/> talks to the XIAOs, and what tests switch.
 /// </summary>
 public sealed class InMemoryKvmDriver : IKvmDriver
@@ -16,7 +16,7 @@ public sealed class InMemoryKvmDriver : IKvmDriver
     private readonly ConcurrentDictionary<Channel<KvmEvent>, string> _subscribers = new();
 
     public Task<Result<KvmState>> ReadStateAsync(KvmSwitch kvmSwitch, CancellationToken cancellationToken) =>
-        Task.FromResult<Result<KvmState>>(new KvmState(_inputs.GetValueOrDefault(kvmSwitch.Key, 1)));
+        Task.FromResult<Result<KvmState>>(new KvmState(KvmPower.On, _inputs.GetValueOrDefault(kvmSwitch.Key, 1)));
 
     public Task<Result> SetInputAsync(KvmSwitch kvmSwitch, int input, CancellationToken cancellationToken)
     {

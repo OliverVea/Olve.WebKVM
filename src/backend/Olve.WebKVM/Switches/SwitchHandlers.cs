@@ -3,11 +3,12 @@ using Olve.TypeSpec;
 using Olve.Utilities.Ids;
 using Olve.Utilities.Stores;
 using Olve.WebKVM.Configuration;
+using Olve.WebKVM.Drivers;
 
 namespace Olve.WebKVM.Switches;
 
-// One handler class per contract operation. The store holds the configured switches; their active input
-// is read from the switch through SwitchService on every request.
+// One handler class per contract operation. The store holds the configured switches; their state is
+// read from the switch through SwitchService on every request and never stored.
 internal static class SwitchMapping
 {
     public static Contract.KvmSwitch ToContract(this SwitchReading reading) => new()
@@ -16,7 +17,14 @@ internal static class SwitchMapping
         Key = reading.Switch.Key,
         Name = reading.Switch.Name,
         InputCount = reading.Switch.InputCount,
-        ActiveInput = reading.ActiveInput,
+        State = reading.State?.Power switch
+        {
+            KvmPower.Starting => Contract.SwitchState.Starting,
+            KvmPower.On => Contract.SwitchState.On,
+            KvmPower.Off => Contract.SwitchState.Off,
+            _ => Contract.SwitchState.Unknown,
+        },
+        ActiveInput = reading.State is { Power: KvmPower.On } on ? on.ActiveInput : null,
     };
 
     public static IReadOnlyList<Contract.Problem> NotFound(Id<KvmSwitch> id)
@@ -44,22 +52,5 @@ public sealed class GetSwitchHandler(EntityStore<KvmSwitch> store, SwitchService
         }
 
         return (await switches.ReadAsync(kvmSwitch, cancellationToken)).ToContract();
-    }
-}
-
-/// <summary>Presses the switch's button for the input; an input it lacks or a failed press answers 400.</summary>
-[OperationHandler]
-public sealed class SetActiveInputHandler(EntityStore<KvmSwitch> store, SwitchService switches) : Contract.ISwitchesSetActiveInputHandler
-{
-    public async Task<Contract.SwitchesSetActiveInputResponse> HandleAsync(Contract.SwitchesSetActiveInputRequest request, CancellationToken cancellationToken)
-    {
-        if (!store.TryGet(request.Id, out var kvmSwitch) || kvmSwitch is null)
-        {
-            return new Contract.SwitchesSetActiveInputResponse.NotFound(SwitchMapping.NotFound(request.Id));
-        }
-
-        return (await switches.SetInputAsync(kvmSwitch, request.Body.Input, cancellationToken)).TryPickProblems(out var problems, out var reading)
-            ? new Contract.SwitchesSetActiveInputResponse.BadRequest(problems.ToContract())
-            : reading.ToContract();
     }
 }
