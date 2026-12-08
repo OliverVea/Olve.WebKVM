@@ -98,6 +98,8 @@ StyleCopReport.xml
 *.tmp_proj
 *_wpftmp.csproj
 *.log
+# The unit tests replay prod's KVM serial log.
+!src/backend/Olve.WebKVM.UnitTests/Switches/Fixtures/*.log
 *.tlog
 *.vspscc
 *.vssscc

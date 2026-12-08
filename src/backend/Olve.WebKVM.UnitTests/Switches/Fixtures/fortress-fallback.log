@@ -1,0 +1,150 @@
+Port4:Set Tx HDCP Cipher Disable
+Port4:Set TMDS to 0...
+Routing Change Port2=>TxA
+Port4:Set Tx HDCP Cipher Disable
+Port4:Set TMDS to 0...
+Port4:PlugTxVideoUnlocked
+Port3:PlugRxDetect
+Port3:RxFreerun
+Port4:Set Tx HDCP Cipher Disable
+Port4:Set TMDS to 0...
+Routing Change Port3=>TxA
+Port3:Rx FRL 2->2, set 1
+Port3:TMDS PLL Unlock ST triggers EQ ReRun
+Port3:DSC detected, 7
+Port3:Lock h1-1,v0-1
+Port3:PlugRxPlugged
+Port3:DSC detected, 7
+Port3:Lock h1-0,v1-1
+Port3:DSC detected, 7
+<<<< TIMOUT: HPD TOGGLE >>>>
+Port3:RxHpd Toggled
+Port3:Disable Rx Hpa 0...
+Port3:H2p1=0 set
+--------------Port3 Power Down-----------
+Port3:PlugRxDetect
+Port3:Lock Delay = 10
+Port3:Lock Delay = 20
+Port3:Lock Delay = 30
+Port3:Lock Delay = 40
+Port3:Lock Delay = 50
+Port3:Lock Delay = 60
+Port3:Lock Delay = 70
+Port3:Lock Delay = 80
+Port3:Enable Rx Hpa 8...
+---------------Port3 Power Up------------
+Port3:Rx Lane Frequency = 36
+Port3:Rx FRL 0->0, set 1
+Port3:TMDS PLL Unlock ST triggers EQ ReRun
+Port3:Lock h0-0,v0-1
+Port3:Rx Lane Frequency = 75
+Port3:Rx Lane Frequency = 0
+Port3:Rx Lane Frequency = 75
+Port3:Rx Lane Frequency = 0
+Port3:Rx Lane Frequency = 75
+Port4:Set Tx HDCP Cipher Disable
+Port4:Set TMDS to 0...
+Routing Change Port2=>TxA
+Port4:Set Tx HDCP Cipher Disable
+Port4:Set TMDS to 0...
+Routing Change Port3=>TxA
+Port3:Rx Lane Frequency = 0
+Port3:Rx Lane Frequency = 75
+Port3:Rx Lane Frequency = 0
+Port3:Rx Lane Frequency = 75
+Port3:Rx Lane Frequency = 0
+Port3:Rx Lane Frequency = 75
+Port3:Rx Lane Frequency = 0
+Port3:Rx Lane Frequency = 75
+Port3:Rx Lane Frequency = 0
+Port3:Rx Lane Frequency = 75
+Port3:Rx Lane Frequency = 0
+Port3:Rx Lane Frequency = 75
+<<<< TIMOUT: HPD TOGGLE >>>>
+Port3:RxHpd Toggled
+Port3:Disable Rx Hpa 0...
+--------------Port3 Power Down-----------
+Port3:Lock Delay = 10
+Port3:Lock Delay = 20
+Port3:Lock Delay = 30
+Port3:Lock Delay = 40
+Port3:Lock Delay = 50
+Port3:Lock Delay = 60
+Port3:Lock Delay = 70
+Port3:Lock Delay = 80
+Port3:Enable Rx Hpa 8...
+---------------Port3 Power Up------------
+Port4:Set Tx HDCP Cipher Disable
+Port4:Set TMDS to 0...
+Routing Change Port2=>TxA
+Port4:Set Tx HDCP Cipher Disable
+Port4:Set TMDS to 0...
+Routing Change Port3=>TxA
+Port3:Rx Lane Frequency = 593
+Port3:TMDS PLL Unlock ST triggers EQ ReRun
+Port3:Lock h1-1,v0-0
+Port3:PlugRxPlugged
+Port3:Lock h1-0,v1-1
+Port3:Lock h1-1,v1-0
+Port3:TMDS EQ done
+Port3:Lock h1-1,v1-0
+Port3:Fs=48KHz,2000000
+Port3:PlugRxInputLock
+Port3:RxReceiving
+Port3 CDR Drift = 0
+Port3 Lane0 Eye Score = 334
+Port3:Lane0 Eye Gain = 6
+Port3 Lane1 Eye Score = 294
+Port3:Lane1 Eye Gain = 4
+Port3 Lane2 Eye Score = 328
+Port3:Lane2 Eye Gain = 7
+Port3:PlugRxReadTiming
+Port3:PlugRxInfoUpdate
+Port3:HdmiMode = 1
+Port3:PlugRxStable
+Port3:Intpt->AvMute
+Port3:Intpt->HdmiModeChg
+Port3:Intpt->NewTmds
+Port3:Intpt->BadTmdsClk
+Port3:Intpt->DeepClrChg
+Port3:Intpt->AvIfValid
+Port3:Intpt->HdrValid
+Port3:Intpt->GcValid
+Port3:Intpt->CsDataValid
+Port3:Intpt->NChange
+Port3:Intpt->CtsThresh
+Port3:Intpt->AudModeChg
+Port3:Intpt->AudIfValid
+Port4:FRL Timing change
+Port3:Fs=48KHz,2000000
+Port3:Intpt->AvIfValid
+Port3:Get Vic = [76]
+Port3:Get Vic = [76]
+Port4:Get Vic = [76]
+Port4:Y1Y0 = 3,2
+from Intpt.GcValid-->
+Port4:AVMUTE Disable...
+Port4:FRL Timing change
+Port3:Intpt->CsDataValid
+Port3:Intpt->AudIfValid
+Port3:H2p1=1 set
+Port4:PlugTxTransmitVideo
+Port3:H2p1=0 set
+Port4:Rate 2->0
+Port4:Set TMDS to 0...
+Port4:PllUnlock
+Port4:Set Tx HDCP Cipher Disable
+Port4:Set TMDS to 0...
+Port4:PlugTxVideoUnlocked
+Port4:PlugTxTransmitVideo
+Port3:Get Vic = [76]
+Port4:Get Vic = [76]
+Port4:Y1Y0 = 3,2
+Port4:Tx Pixel Frequency = 593, 24bit, Lane = 593
+Port4:Set TMDS to 0...
+Port4:Set TMDS to 1...
+Port4:Normal TMDS setup
+Port4:AVMUTE Disable...
+Port4:HdmiMode = 1
+Port4:PlugTxStable
+118:1,1,0,1920,2160,2200,2250,120, 8,10,72,88,44,148,  0x4,0x0,0x0,0x0,0x20
