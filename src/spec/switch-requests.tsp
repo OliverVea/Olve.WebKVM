@@ -30,7 +30,9 @@ model SwitchRequestReceipt {
 }
 
 /**
- * Where a request is. A switch presses one request at a time, and the newest waiting request wins.
+ * Where a request is. A switch presses one request at a time, and the newest waiting request wins. A
+ * request for the input the switch already shows, while none of its requests is `pending` or `pressing`,
+ * needs no press: it goes from `pending` straight to `done`, never `pressing`.
  *
  * - `pending`: accepted, waiting for its press.
  * - `pressing`: its press is being sent, or the service is waiting for the switch to report the input.

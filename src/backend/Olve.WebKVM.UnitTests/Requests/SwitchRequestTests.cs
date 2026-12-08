@@ -15,6 +15,7 @@ public sealed class SwitchRequestTests : IDisposable
     private readonly EntityStore<KvmSwitch> _switches = new([Kvm]);
     private readonly EntityStore<SwitchObservation, Id<KvmSwitch>> _store = new([]);
     private readonly SwitchObservations _observations;
+    private readonly EntityStore<SwitchRequest> _requests = new([]);
     private readonly FakeKvmDriver _driver = new();
     private readonly FakeTimeProvider _time = new();
     private readonly SwitchReconnects _reconnects = new();
@@ -25,7 +26,7 @@ public sealed class SwitchRequestTests : IDisposable
     {
         _observations = new SwitchObservations(_store);
         _observations.Set(new SwitchObservation(Kvm.Id, new KvmState(KvmPower.On, 1)));
-        _queue = new SwitchRequestQueue(new EntityStore<SwitchRequest>([]), _driver, _observations, _time);
+        _queue = new SwitchRequestQueue(_requests, _driver, _observations, _time);
     }
 
     public void Dispose()
@@ -44,6 +45,15 @@ public sealed class SwitchRequestTests : IDisposable
         var current = _driver.State;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         await _observations.WaitUntilAsync(Kvm.Id, state => state == current, timeout.Token);
+    }
+
+    // Every status the requests pass through, in order.
+    private List<SwitchRequestStatus> Statuses()
+    {
+        var statuses = new List<SwitchRequestStatus>();
+        _requests.OnAdded.Subscribe(e => statuses.Add(e.Entity.Status));
+        _requests.OnUpdated.Subscribe(e => statuses.Add(e.After.Status));
+        return statuses;
     }
 
     private async Task<Contract.SwitchesRequestResponse> Request(int input, Id<KvmSwitch>? switchId = null)
@@ -76,16 +86,39 @@ public sealed class SwitchRequestTests : IDisposable
     }
 
     [Test]
-    public async Task Request_AlreadyOnThatInput_IsPressedLikeAnyOther()
+    public async Task Request_AlreadyOnThatInput_IsDoneWithoutAPress()
     {
         _driver.ActiveInput = 2;
         await FollowAsync();
+        var statuses = Statuses();
 
-        var id = await Accepted(2);
+        var accepted = (Contract.SwitchesRequestResponse.Accepted)await Request(2);
         await _queue.IdleAsync(Kvm.Id);
 
-        await Assert.That((await Get(id)).Status).IsEqualTo(Contract.SwitchRequestStatus.Done);
-        await Assert.That(_driver.Presses).IsEquivalentTo([2]);
+        await Assert.That(accepted.Location).IsEqualTo($"/api/switch-requests/{accepted.Body.RequestId.Value.Value}");
+        await Assert.That((await Get(accepted.Body.RequestId)).Status).IsEqualTo(Contract.SwitchRequestStatus.Done);
+        await Assert.That(statuses).IsEquivalentTo(
+            [SwitchRequestStatus.Pending, SwitchRequestStatus.Done],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(_driver.Presses).IsEmpty();
+    }
+
+    [Test]
+    public async Task Request_AlreadyOnThatInput_WhileOneIsPressing_WaitsItsTurnAndIsPressed()
+    {
+        await FollowAsync();
+        _driver.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = await Accepted(3);
+        await _driver.PressStarted.Task;
+
+        var second = await Accepted(1);
+        await Assert.That((await Get(second)).Status).IsEqualTo(Contract.SwitchRequestStatus.Pending);
+        _driver.Gate.SetResult();
+        await _queue.IdleAsync(Kvm.Id);
+
+        await Assert.That((await Get(first)).Status).IsEqualTo(Contract.SwitchRequestStatus.Done);
+        await Assert.That((await Get(second)).Status).IsEqualTo(Contract.SwitchRequestStatus.Done);
+        await Assert.That(_driver.Presses).IsEquivalentTo([3, 1], TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
     [Test]

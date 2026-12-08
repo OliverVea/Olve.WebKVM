@@ -117,6 +117,21 @@ public sealed class ChangeEventRegistrationTests : IDisposable
     }
 
     [Test]
+    public async Task Request_AlreadyOnThatInput_PublishesPendingThenDone_AndPressesNothing()
+    {
+        using var queue = await FollowedQueueAsync();
+        Drain();
+
+        _ = queue.Accept(Kvm, 1);
+        await queue.IdleAsync(Kvm.Id);
+
+        await Assert.That(Drain().Select(Describe)).IsEquivalentTo(
+            ["switch-request Pending", "switch-request Done"],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(_driver.Presses).IsEmpty();
+    }
+
+    [Test]
     public async Task Request_PastItsRetention_IsDeletedWithoutAnEvent()
     {
         using var queue = await FollowedQueueAsync();

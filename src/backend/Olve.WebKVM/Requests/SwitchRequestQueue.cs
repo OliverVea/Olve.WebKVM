@@ -11,8 +11,9 @@ namespace Olve.WebKVM.Requests;
 /// a newer one supersedes the one waiting (latest wins), and one not pressed within
 /// <see cref="PendingExpiry"/> fails instead, so a press never fires late. A press is done once the observed
 /// state (<see cref="SwitchObservations"/>) shows the input, so its <c>switch.state</c> goes out before the
-/// request's <c>done</c>; failed if it doesn't within <see cref="ConfirmTimeout"/>. Finished requests stay for
-/// <see cref="Retention"/>.
+/// request's <c>done</c>; failed if it doesn't within <see cref="ConfirmTimeout"/>. A request for the input the
+/// switch already shows, with nothing pressing or waiting for it, is done at once and never pressed. Finished
+/// requests stay for <see cref="Retention"/>.
 /// </summary>
 public sealed class SwitchRequestQueue(
     EntityStore<SwitchRequest> store,
@@ -31,19 +32,29 @@ public sealed class SwitchRequestQueue(
     private readonly Dictionary<Id<KvmSwitch>, Task> _pumps = [];
     private readonly CancellationTokenSource _stopping = new();
 
-    /// <summary>Accepts a request for the switch; it supersedes the one waiting, if any.</summary>
+    /// <summary>
+    /// Accepts a request for the switch; it supersedes the one waiting, if any. With nothing pressing or waiting
+    /// for the switch and its observed state already on <paramref name="input"/>, nothing is pressed: the request
+    /// goes from pending to done here, never pressing.
+    /// </summary>
     public SwitchRequest Accept(KvmSwitch kvmSwitch, int input)
     {
         lock (_lock)
         {
             var now = time.GetUtcNow();
             Sweep(now);
+            var request = new SwitchRequest(Id.New<SwitchRequest>(), kvmSwitch.Id, input, SwitchRequestStatus.Pending, null, now, now);
+            if (IsIdleOn(kvmSwitch, input))
+            {
+                store.Set(request);
+                return Change(request.Id, SwitchRequestStatus.Done, null, now);
+            }
+
             if (_waiting.Remove(kvmSwitch.Id, out var waiting))
             {
                 Change(waiting, SwitchRequestStatus.Superseded, null, now);
             }
 
-            var request = new SwitchRequest(Id.New<SwitchRequest>(), kvmSwitch.Id, input, SwitchRequestStatus.Pending, null, now, now);
             store.Set(request);
             _waiting[kvmSwitch.Id] = request.Id;
             if (!_pumps.ContainsKey(kvmSwitch.Id))
@@ -159,6 +170,13 @@ public sealed class SwitchRequestQueue(
             Tags = ["xiao-unreachable"],
             IsRetryable = true,
         };
+
+    // No request of the switch pending or pressing, and its state, as already broadcast, shows the input. Under
+    // _lock, after Sweep.
+    private bool IsIdleOn(KvmSwitch kvmSwitch, int input) =>
+        !store.List().Any(r => r.SwitchId == kvmSwitch.Id && r.Status is SwitchRequestStatus.Pending or SwitchRequestStatus.Pressing)
+        && observations.Latest(kvmSwitch.Id) is { Power: KvmPower.On } state
+        && state.ActiveInput == input;
 
     // Fails a waiting request past PendingExpiry and forgets finished ones past Retention. Under _lock.
     private void Sweep(DateTimeOffset now)

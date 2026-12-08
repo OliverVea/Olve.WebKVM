@@ -59,6 +59,10 @@ interface Switches {
    * Asks the switch to change to an input. Once accepted the answer is always 202, whether the switch
    * is idle, busy or already on that input; follow `Location` for what became of the request.
    *
+   * If the switch already shows that input and none of its requests is `pending` or `pressing`, no button
+   * is pressed: the request is `done` before the 202 is sent. Otherwise it waits its turn as usual (the
+   * newest waiting request wins) and is pressed then, even if the switch is on that input by then.
+   *
    * Rejected before acceptance, with no request created: 404 for an unknown switch; 400 for an input
    * outside 1 to the switch's `inputCount`; 503 when the switch can't take requests now, tagged
    * `kvm-off` (no `Retry-After`), `kvm-starting` (`Retry-After` about 3 s) or `xiao-unreachable`
