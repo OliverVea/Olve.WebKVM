@@ -1,4 +1,5 @@
 import {
+  machinesList,
   switchesCreate,
   switchesDelete,
   switchesUpdate,
@@ -12,6 +13,7 @@ import { table } from '../output';
 import type { Command, CommandContext } from '../registry';
 import { listSwitches, parseLabels, resolveInput, resolveSwitch } from '../resolve';
 import { requestSwitch } from '../requests';
+import { switchSignalLines } from '../signal';
 
 const WAIT_HELP = `  --wait            Wait until the switch shows the input (exit 0), or the request failed or a newer one
                     replaced it (exit 1); without it, print the request id once it is accepted
@@ -78,10 +80,15 @@ export const switchCommands: Command[] = [
     noun: 'switch',
     verb: 'get',
     operands: 1,
-    summary: 'One switch: wkvm switch get <switch>',
+    summary: 'One switch, with its HDMI signal: wkvm switch get <switch>',
     async run(ctx) {
       const sw = await resolveSwitch(ctx, ctx.args.operand(0)!);
-      ctx.out.emit(sw, () => ctx.out.lines(switchRows([sw])));
+      const machines = sw.signalCheck
+        ? await call(machinesList({ client: ctx.api }))
+        : [];
+      ctx.out.emit(sw, () =>
+        ctx.out.lines([...switchRows([sw]), '', ...switchSignalLines(sw, machines)]),
+      );
     },
   },
   {

@@ -67,7 +67,13 @@ describe("<settings-view>", () => {
   it("removes a machine only once asked again", async () => {
     const deleteMachine = vi.fn(async () => {});
     const { store } = fakeApp({ deleteMachine });
-    store.putMachine({ id: "m1", name: "Laptop", inputs: [] });
+    store.putMachine({
+      id: "m1",
+      name: "Laptop",
+      expectedSignals: [],
+      signalChecks: [],
+      inputs: [],
+    });
     const { root } = await mount("settings-view");
 
     root.querySelector<HTMLButtonElement>('[data-confirm="remove-m1"]')?.click();

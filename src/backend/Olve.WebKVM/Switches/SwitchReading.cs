@@ -1,5 +1,6 @@
 using Olve.WebKVM.Devices;
 using Olve.WebKVM.Drivers;
+using Olve.WebKVM.Signals;
 
 namespace Olve.WebKVM.Switches;
 
@@ -14,4 +15,7 @@ public sealed record SwitchReading(KvmSwitch Switch, bool Connected, KvmState? S
 
     /// <summary>Its inputs and output as its serial log last told them.</summary>
     public SwitchSignals Signals { get; init; } = SwitchSignals.Unknown;
+
+    /// <summary>Its active input checked against the expected signal of the machine on it; null when none expects one.</summary>
+    public SignalCheck? SignalCheck { get; init; }
 }

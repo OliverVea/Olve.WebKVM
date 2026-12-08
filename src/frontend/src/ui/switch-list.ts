@@ -1,4 +1,12 @@
 import { escapeHtml } from "../base-element.js";
+import {
+  activeSignal,
+  FIELD_LABELS,
+  hints,
+  shownMismatches,
+  signalLine,
+  warnIcon,
+} from "../kvm/signal.js";
 import type { KvmSwitch } from "../kvm/types.js";
 import { LiveElement } from "./live-element.js";
 import { base } from "./styles.js";
@@ -20,7 +28,9 @@ export function pill(kvmSwitch: KvmSwitch, switching: boolean): string {
 /**
  * `<switch-list>` — a card per switch: its name, its key and its state, and a button per input. The active input
  * is pressed; the input being switched to pulses; an input with no source detected is dashed and faint, and still
- * switches. A refused or failed request says why under the buttons.
+ * switches. Under the buttons, while the switch is on, the active input's HDMI signal; when it falls short of what the
+ * machine on that input expects, a warning icon by the pill, a row per mismatch and the fix. A refused or failed
+ * request says why under them.
  */
 export class SwitchList extends LiveElement {
   static readonly tagName = "switch-list";
@@ -50,6 +60,14 @@ export class SwitchList extends LiveElement {
       .inbtn.empty { opacity: .55; color: var(--faint); background: transparent; border-style: dashed; }
       .inbtn.empty .n, .inbtn.empty .lab { color: var(--faint); }
       .inbtn.empty:hover { border-color: var(--accent); opacity: .8; }
+      .pills { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+      .sig { margin: 10px 0 0; font-size: .76rem; color: var(--muted); }
+      .sig.unknown { color: var(--faint); }
+      .mis { list-style: none; margin: 8px 0 0; padding: 0; font-size: .78rem; display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; }
+      .mis .k { color: var(--muted); }
+      .mis .v { color: var(--warn); font-weight: 600; }
+      .mis .x { color: var(--faint); font-weight: 400; }
+      .fix { margin: 6px 0 0; font-size: .76rem; color: var(--muted); }
       @keyframes pulse {
         0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--busy) 50%, transparent); border-color: var(--busy); }
         50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--busy) 0%, transparent); border-color: color-mix(in srgb, var(--busy) 55%, var(--line)); }
@@ -84,11 +102,32 @@ export class SwitchList extends LiveElement {
       })
       .join("");
     const note = store.notes.get(kvmSwitch.id);
+    const degraded = kvmSwitch.signalCheck?.status === "degraded" ? kvmSwitch.signalCheck : null;
     return `<div class="card" data-switch="${kvmSwitch.id}">
-      <div class="sw-head"><div class="sw-name">${escapeHtml(kvmSwitch.name)} <span class="kind">${escapeHtml(kvmSwitch.key)}</span></div>${pill(kvmSwitch, pending !== null)}</div>
+      <div class="sw-head"><div class="sw-name">${escapeHtml(kvmSwitch.name)} <span class="kind">${escapeHtml(kvmSwitch.key)}</span></div><div class="pills">${
+        degraded ? warnIcon("Signal not as expected") : ""
+      }${pill(kvmSwitch, pending !== null)}</div></div>
       <div class="inputs">${buttons}</div>
+      ${kvmSwitch.state === "on" ? this.signal(kvmSwitch) : ""}
       ${note ? `<p class="note" role="status">${escapeHtml(note)}</p>` : ""}
     </div>`;
+  }
+
+  // The live signal, then, when degraded, a row per mismatch (a wrong link's FRL rate and DSC are implied) and the fix.
+  private signal(kvmSwitch: KvmSwitch): string {
+    const line = signalLine(activeSignal(kvmSwitch));
+    const sig = line
+      ? `<p class="sig tnum">${escapeHtml(line)}</p>`
+      : `<p class="sig unknown">Signal unknown</p>`;
+    const check = kvmSwitch.signalCheck;
+    if (check?.status !== "degraded") return sig;
+    const rows = shownMismatches(check)
+      .map(
+        (m) =>
+          `<li class="k">${FIELD_LABELS[m.field]}</li><li class="v">${escapeHtml(m.actual)} <span class="x">(expected ${escapeHtml(m.expected)})</span></li>`,
+      )
+      .join("");
+    return `${sig}<ul class="mis" role="status">${rows}</ul><p class="fix">${escapeHtml(hints(check).join(" "))}</p>`;
   }
 
   protected afterRender(): void {

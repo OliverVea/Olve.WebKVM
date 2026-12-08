@@ -25,4 +25,9 @@
     <None Include="../../../artifacts/device/device-link.json" Link="device-examples/device-link.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- Prod serial logs for the signal parser (Switches/SignalVideoTests). -->
+  <ItemGroup>
+    <None Include="Switches/Fixtures/*.log" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

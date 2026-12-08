@@ -9,8 +9,42 @@ export const USB = 'e3a17c55-08d9-4f62-b2c4-9e5a1d6f0b83';
 
 type Source = 'unknown' | 'none' | 'detected' | 'receiving';
 
-const inputs = (labels: (string | null)[], sources: Source[]) =>
-  labels.map((label, i) => ({ input: i + 1, label, source: sources[i] ?? 'unknown' }));
+// A signal the log hasn't told anything of; the desk's output and its active input's link, as fortress's at 4K120.
+const unknownSignal = {
+  vic: null,
+  resolution: null,
+  refreshHz: null,
+  colorFormat: null,
+  colorDepth: null,
+  link: null,
+  frlRate: null,
+  dsc: null,
+  quantization: null,
+  dynamicRange: null,
+};
+const deskOutput = {
+  ...unknownSignal,
+  vic: 118,
+  resolution: { width: 3840, height: 2160 },
+  refreshHz: 120,
+  colorFormat: 'ycbcr444',
+  colorDepth: 24,
+  link: 'frl',
+  frlRate: 2,
+};
+const deskLink = { ...unknownSignal, vic: 118, link: 'frl', frlRate: 2, dsc: true };
+
+const inputs = (
+  labels: (string | null)[],
+  sources: Source[],
+  active: number | null = null,
+) =>
+  labels.map((label, i) => ({
+    input: i + 1,
+    label,
+    source: sources[i] ?? 'unknown',
+    signal: i + 1 === active ? deskLink : unknownSignal,
+  }));
 
 const receiving: Source[] = ['receiving', 'receiving', 'receiving', 'none'];
 
@@ -24,8 +58,10 @@ const switches = [
     connection: { kind: 'esphome', address: 'http://desk-kvm.lan' },
     state: 'on',
     activeInput: 2,
-    inputs: inputs(['Workstation', 'Laptop', 'Mini PC', null], receiving),
+    inputs: inputs(['Workstation', 'Laptop', 'Mini PC', null], receiving, 2),
     output: 'transmitting',
+    outputSignal: deskOutput,
+    signalCheck: null,
   },
   {
     id: RACK,
@@ -47,6 +83,8 @@ const switches = [
       ['unknown', 'unknown', 'unknown', 'unknown'],
     ),
     output: 'unknown',
+    outputSignal: unknownSignal,
+    signalCheck: null,
   },
   {
     id: USB,
@@ -59,6 +97,8 @@ const switches = [
     activeInput: 2,
     inputs: inputs(['Workstation', 'Laptop', 'Mini PC', null], receiving),
     output: 'transmitting',
+    outputSignal: unknownSignal,
+    signalCheck: null,
   },
 ];
 
@@ -93,21 +133,50 @@ export const api: Record<string, unknown> = {
       id: 'a1e0c3d2-0000-4000-8000-000000000001',
       name: 'Laptop',
       inputs: on([DESK, 2], [USB, 2]),
+      expectedSignals: [
+        {
+          switchId: DESK,
+          signal: {
+            resolution: { width: 3840, height: 2160 },
+            refreshHz: 120,
+            colorFormat: 'ycbcr444',
+            colorDepth: 24,
+            link: 'frl',
+            frlRate: 2,
+            dsc: true,
+          },
+        },
+      ],
+      signalChecks: [
+        {
+          switchId: DESK,
+          input: 2,
+          machineId: 'a1e0c3d2-0000-4000-8000-000000000001',
+          status: 'ok',
+          mismatches: [],
+        },
+      ],
     },
     {
       id: 'a1e0c3d2-0000-4000-8000-000000000002',
       name: 'Mini PC',
       inputs: on([DESK, 3], [USB, 3]),
+      expectedSignals: [],
+      signalChecks: [],
     },
     {
       id: 'a1e0c3d2-0000-4000-8000-000000000003',
       name: 'Server A',
       inputs: on([RACK, 1]),
+      expectedSignals: [],
+      signalChecks: [],
     },
     {
       id: 'a1e0c3d2-0000-4000-8000-000000000004',
       name: 'Workstation',
       inputs: on([DESK, 1], [USB, 1]),
+      expectedSignals: [],
+      signalChecks: [],
     },
   ],
   'GET /api/presets': [

@@ -5,6 +5,7 @@ using Olve.WebKVM.Drivers;
 using Olve.WebKVM.Machines;
 using Olve.WebKVM.Presets;
 using Olve.WebKVM.Requests;
+using Olve.WebKVM.Signals;
 using Olve.WebKVM.Switches;
 using Olve.WebKVM.Targets;
 
@@ -30,13 +31,15 @@ public sealed class MachineHandlerTests : IDisposable
         _queue = new SwitchRequestQueue(_requests, _switches, new FakeKvmDriver(), new SwitchObservations(_observations), _time);
         _batch = new SwitchRequestBatch(
             _switches,
-            new SwitchService(_switches, _observations, TestDevices.Views(new([]))),
+            new SwitchService(_switches, _observations, TestDevices.Views(new([])), new SignalChecks(_observations, new EntityStore<Machine>([]))),
             new SwitchRequestChecks(new SwitchReconnects(), _time),
             _queue);
         _machines = new(new EntityStore<Machine>([]), _switches, "machine");
         _presets = new(new EntityStore<Preset>([]), _switches, "preset");
         _replays = new(_time);
     }
+
+    private SignalChecks Checks => new(_observations, new EntityStore<Machine>([]));
 
     public void Dispose() => _queue.Dispose();
 
@@ -47,7 +50,7 @@ public sealed class MachineHandlerTests : IDisposable
     };
 
     private Task<Contract.MachinesCreateResponse> Create(Contract.MachineSettings settings, string? idempotencyKey = null) =>
-        new CreateMachineHandler(_machines, _replays).HandleAsync(new Contract.MachinesCreateRequest(idempotencyKey, settings), CancellationToken.None);
+        new CreateMachineHandler(_machines, _replays, Checks).HandleAsync(new Contract.MachinesCreateRequest(idempotencyKey, settings), CancellationToken.None);
 
     private async Task<Contract.Machine> Created(Contract.MachineSettings settings) =>
         ((Contract.MachinesCreateResponse.Created)await Create(settings)).Body;
@@ -91,10 +94,10 @@ public sealed class MachineHandlerTests : IDisposable
     {
         var laptop = await Created(Settings("Laptop", (Desk, 2)));
 
-        var updated = await new UpdateMachineHandler(_machines).HandleAsync(
+        var updated = await new UpdateMachineHandler(_machines, Checks).HandleAsync(
             new Contract.MachinesUpdateRequest(laptop.Id, Settings("Laptop", (Usb, 2))),
             CancellationToken.None);
-        var unknown = await new UpdateMachineHandler(_machines).HandleAsync(
+        var unknown = await new UpdateMachineHandler(_machines, Checks).HandleAsync(
             new Contract.MachinesUpdateRequest(Id.New<Machine>(), Settings("Other", (Usb, 2))),
             CancellationToken.None);
 

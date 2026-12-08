@@ -5,6 +5,7 @@ import {
   eventsStream,
   machinesCreate,
   machinesDelete,
+  machinesExpectCurrent,
   machinesList,
   machinesRequest,
   machinesUpdate,
@@ -77,6 +78,8 @@ export interface KvmApi {
   createMachine(body: MachineSettings, idempotencyKey: string): Promise<Machine>;
   updateMachine(id: string, body: MachineSettings): Promise<Machine>;
   deleteMachine(id: string): Promise<void>;
+  /** "Use current as expected": the machine, expecting the signal a switch shows of it now. */
+  expectCurrent(id: string): Promise<Machine>;
   createPreset(body: PresetSettings, idempotencyKey: string): Promise<Preset>;
   updatePreset(id: string, body: PresetSettings): Promise<Preset>;
   deletePreset(id: string): Promise<void>;
@@ -117,6 +120,7 @@ export function createKvmApi(client: ApiClient): KvmApi {
     deleteMachine: async (id) => {
       await unwrap(machinesDelete({ client, path: { id } }));
     },
+    expectCurrent: (id) => unwrap(machinesExpectCurrent({ client, path: { id } })),
     createPreset: (body, key) =>
       unwrap(presetsCreate({ client, body, headers: { "Idempotency-Key": key } })),
     updatePreset: (id, body) => unwrap(presetsUpdate({ client, path: { id }, body })),

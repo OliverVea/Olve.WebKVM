@@ -10,6 +10,7 @@ using Olve.WebKVM.Machines;
 using Olve.WebKVM.Presets;
 using Olve.WebKVM.Requests;
 using Olve.WebKVM.Streaming;
+using Olve.WebKVM.Signals;
 using Olve.WebKVM.Switches;
 
 namespace Olve.WebKVM.UnitTests.Streaming;
@@ -35,9 +36,10 @@ public sealed class ChangeEventRegistrationTests : IDisposable
 
     public ChangeEventRegistrationTests()
     {
-        var readings = new SwitchService(_switches, _observations, TestDevices.Views(_devices));
+        var checks = new SignalChecks(_observations, _machines);
+        var readings = new SwitchService(_switches, _observations, TestDevices.Views(_devices), checks);
         _logs = new SwitchLogs(_broadcaster, _time);
-        _ = new ChangeEventRegistration(_switches, _observations, _requests, _devices, _setups, readings, _broadcaster, _machines, _presets, _logs)
+        _ = new ChangeEventRegistration(_switches, _observations, _requests, _devices, _setups, readings, _broadcaster, _machines, _presets, _logs, checks)
             .OnStartupAsync(CancellationToken.None);
         _subscription = _broadcaster.Subscribe(null);
     }

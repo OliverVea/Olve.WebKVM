@@ -6,6 +6,7 @@ using Olve.Utilities.Stores;
 using Olve.WebKVM.Configuration;
 using Olve.WebKVM.Devices;
 using Olve.WebKVM.Drivers;
+using Olve.WebKVM.Signals;
 
 namespace Olve.WebKVM.Switches;
 
@@ -49,8 +50,11 @@ internal static partial class SwitchMapping
             Input = input,
             Label = reading.Switch.LabelOf(input),
             Source = reading.Connected ? reading.Signals.SourceOf(input).ToContract() : Contract.InputSource.Unknown,
+            Signal = (reading.Connected ? reading.Signals.SignalOf(input) : VideoSignal.Unknown).ToContract(),
         })],
         Output = reading.Connected ? reading.Signals.Output.ToContract() : Contract.OutputSink.Unknown,
+        OutputSignal = (reading.Connected ? reading.Signals.OutputSignal : VideoSignal.Unknown).ToContract(),
+        SignalCheck = reading.SignalCheck?.ToContract(),
     };
 
     public static Contract.InputSource ToContract(this InputSource source) =>

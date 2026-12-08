@@ -4,6 +4,7 @@ import "@typespec/http";
 import "./errors.tsp";
 import "./instance.tsp";
 import "./switches.tsp";
+import "./signals.tsp";
 import "./switch-requests.tsp";
 import "./device-setups.tsp";
 import "./machines.tsp";

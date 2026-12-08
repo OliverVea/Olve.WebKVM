@@ -9,6 +9,7 @@
 | Switches | Switches as runtime configuration (create, replace, remove through the API; persisted) | Built, not deployed | — |
 | Switches | `unavailable` next to `unknown` | Built, not deployed | — |
 | Switches | Each input's source and the output's monitor, read from the serial log (the API has both; the UI shows an input with no source) | Built, not deployed | — |
+| Switches | Signal check: the live HDMI signal per input and output from the serial log, an optional expected signal per machine and switch, and a warning when they differ ([signal-check.md](signal-check.md)) | Built | — |
 | Control panel | The web UI: switches, machines ("Switch all here"), presets, input labels and the live switch log, light and dark; Settings and Add device | Built, not deployed | — |
 | CLI | `wkvm`: every API operation as a command, installed from the instance, with Gherkin scenarios ([cli.md](cli.md)) | Built | — |
 | Deploy | WebKVM through Olve.Pipelines (public repo, chart storage volume, secrets) | Planned | — |
@@ -39,3 +40,10 @@ Not planned yet; kept so the design leaves room for it.
   out over the air to every linked XIAO by itself, through the existing update over the link with its rollback and
   safe mode ([Firmware updates over the link](device-link.md#firmware-updates-over-the-link)). Beta's XIAOs get a
   new image first; prod's get it only after the beta tests pass, as the service itself does.
+- **No unknown signal after a restart.** The KVM logs its signal only when a link changes, so after the service
+  or the XIAO restarts the signal is unknown until the next change. Candidate ways, none chosen:
+  - an optional PC-side helper reports its own signal (Windows and the AMD driver: colour format, depth, HDR,
+    range) to WebKVM; optional only, as nothing may depend on software on the machines;
+  - the XIAO asks the KVM to re-print its state, which needs a command path into the KVM that doesn't exist today;
+  - the XIAO caches the last known signal across restarts, marked as stale;
+  - a future carrier reads the HDMI link's status directly.

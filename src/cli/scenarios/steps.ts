@@ -121,7 +121,33 @@ step(/^wkvm waits for that request$/, (w) => {
   w.last = wkvm('wait', w.request);
 });
 
+step(/^wkvm gets the (switch|machine)$/, (w, [, noun]) => {
+  w.last = wkvm(noun!, 'get', noun === 'switch' ? w.switchKey : w.machine);
+});
+
+step(/^wkvm sets the machine's expected signal from the current one$/, (w) => {
+  w.last = wkvm('machine', 'set', w.machine, '--expect-current');
+});
+
+step(/^wkvm clears the machine's expected signal$/, (w) => {
+  w.ok(wkvm('machine', 'set', w.machine, '--clear-expected'));
+});
+
+step(/^wkvm moves the machine to input (\d) of the switch$/, (w, [, input]) => {
+  w.ok(wkvm('machine', 'set', w.machine, '--input', `${w.switchKey}=${input}`));
+});
+
 // ---- Then ----
+
+step(/^wkvm exits (\d+)$/, (w, [, code]) => {
+  expect({ code: w.last.code, out: w.last.stdout + w.last.stderr }).toMatchObject({
+    code: Number(code),
+  });
+});
+
+step(/^wkvm says "([^"]+)"$/, (w, [, text]) => {
+  expect(w.last.stdout + w.last.stderr).toContain(text!.replace('<switch>', w.switchKey));
+});
 
 step(/^the list shows the switch with "([^"]+)"$/, (w, [, text]) => {
   const line = w.last.stdout.split('\n').find((l) => l.startsWith(w.switchKey));

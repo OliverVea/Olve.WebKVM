@@ -79,6 +79,9 @@ public sealed class InMemoryKvmDriverTests : IDisposable
         await using var events = driver.StreamEventsAsync(Kvm, _timeout.Token).GetAsyncEnumerator(_timeout.Token);
         _ = await ReadUntil(events, IsRouting);
 
+        // Input 1 then tells its signal; its last line is the timing line.
+        _ = await ReadUntil(events, e => e is KvmLogLine { Text: var text } && text.StartsWith("118:", StringComparison.Ordinal));
+
         var pressing = driver.SetInputAsync(Kvm, 2, _timeout.Token);
         var pressed = await ReadUntil(events, e => e is KvmLogLine { Source: KvmLogSource.Xiao });
         await Assert.That(pressing.IsCompleted).IsFalse();

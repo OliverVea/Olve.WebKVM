@@ -2,6 +2,7 @@ using Olve.Utilities.Ids;
 using Olve.Utilities.Stores;
 using Olve.WebKVM.Devices;
 using Olve.WebKVM.Drivers;
+using Olve.WebKVM.Signals;
 
 namespace Olve.WebKVM.Switches;
 
@@ -12,7 +13,8 @@ namespace Olve.WebKVM.Switches;
 public sealed class SwitchService(
     EntityStore<KvmSwitch> switches,
     EntityStore<SwitchObservation, Id<KvmSwitch>> observations,
-    DeviceViews devices)
+    DeviceViews devices,
+    SignalChecks checks)
 {
     /// <summary>Every switch with its state, by key.</summary>
     public IReadOnlyList<SwitchReading> List() =>
@@ -26,7 +28,11 @@ public sealed class SwitchService(
 
     /// <summary>The switch as <paramref name="observation"/> shows it.</summary>
     public SwitchReading Read(KvmSwitch kvmSwitch, SwitchObservation observation) =>
-        Read(kvmSwitch, observation.Connected, observation.State) with { Signals = observation.Signals };
+        Read(kvmSwitch, observation.Connected, observation.State) with
+        {
+            Signals = observation.Signals,
+            SignalCheck = checks.ForSwitch(kvmSwitch.Id, observation),
+        };
 
     /// <summary>The switch as observed: <paramref name="connected"/>, in <paramref name="state"/>.</summary>
     public SwitchReading Read(KvmSwitch kvmSwitch, bool connected, KvmState? state) =>

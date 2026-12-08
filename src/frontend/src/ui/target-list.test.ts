@@ -16,12 +16,20 @@ describe('<target-list kind="machines">', () => {
     store.putMachine({
       id: "m1",
       name: "Laptop",
+      expectedSignals: [],
+      signalChecks: [],
       inputs: [
         { switchId: "s1", input: 2 },
         { switchId: "s2", input: 2 },
       ],
     });
-    store.putMachine({ id: "m2", name: "Workstation", inputs: [{ switchId: "s1", input: 1 }] });
+    store.putMachine({
+      id: "m2",
+      name: "Workstation",
+      expectedSignals: [],
+      signalChecks: [],
+      inputs: [{ switchId: "s1", input: 1 }],
+    });
 
     const { root } = await mount("target-list", { kind: "machines" });
 
