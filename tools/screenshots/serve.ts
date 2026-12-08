@@ -15,12 +15,25 @@ const TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
 };
 
-/** Serves the built SPA as the service does: its files, and index.html for any other path. */
+/**
+ * Serves the built SPA as the service does: its files, and index.html for any other path. `GET /api/events`, which
+ * api.ts lets through, is the event stream: `hello`, then open until the page goes.
+ */
 export function serve(root: string): Promise<{ url: string; close: () => void }> {
   const server = createServer(async (request, response) => {
     const path = normalize(
       decodeURIComponent(new URL(request.url ?? '/', 'http://spa').pathname),
     );
+    if (path === '/api/events') {
+      response.writeHead(200, {
+        'content-type': 'text/event-stream',
+        'cache-control': 'no-store',
+      });
+      response.write(
+        `id: 1-0\ndata: ${JSON.stringify({ type: 'hello', epoch: '1' })}\n\n`,
+      );
+      return;
+    }
     let file = join(root, path);
     const isFile = await stat(file).then(
       (s) => s.isFile(),
@@ -35,7 +48,13 @@ export function serve(root: string): Promise<{ url: string; close: () => void }>
   return new Promise((resolve) =>
     server.listen(0, '127.0.0.1', () => {
       const { port } = server.address() as AddressInfo;
-      resolve({ url: `http://127.0.0.1:${port}/`, close: () => server.close() });
+      resolve({
+        url: `http://127.0.0.1:${port}/`,
+        close: () => {
+          server.closeAllConnections();
+          server.close();
+        },
+      });
     }),
   );
 }

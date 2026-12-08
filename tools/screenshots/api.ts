@@ -65,14 +65,10 @@ export async function fakeApi(context: BrowserContext, view: View) {
   await context.route('**/api/**', (route) => {
     const request = route.request();
     const call = `${request.method()} ${new URL(request.url()).pathname}`;
-    if (call === 'GET /api/events') {
-      // hello, then the stream ends; the retry keeps an EventSource from coming back while the view is shot.
-      return route.fulfill({
-        status: 200,
-        contentType: 'text/event-stream',
-        body: `retry: 3600000\nevent: hello\nid: 1-0\ndata: ${JSON.stringify({ type: 'hello', epoch: '1' })}\n\n`,
-      });
-    }
+    // Signed out, the API refuses everything but the auth config, as the service does.
+    if (!view.signedIn && call !== 'GET /api/auth-config') return json(route, [], 401);
+    // The event stream: serve.ts sends hello and keeps it open, so the panel reads streaming while it is shot.
+    if (call === 'GET /api/events') return route.continue();
     if (call in answers) return json(route, answers[call]);
     unanswered.add(`${view.name}: ${call}`);
     return json(
