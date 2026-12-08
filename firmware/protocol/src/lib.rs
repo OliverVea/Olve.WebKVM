@@ -2,8 +2,9 @@
 //!
 //! The message types are generated from the contract's JSON Schema at build time (`build.rs`). Everything else
 //! here is plain logic with an injected clock and injected random bytes, so `cargo test` runs it on the build
-//! machine: the setup crypto, the `JP1` decoder, the serial line cutter, the reconnect backoff, the reset-pattern
-//! and crash counters, the link session and the firmware receiver. Design: docs/design/device-link.md.
+//! machine: the setup crypto, the `JP1` decoder, the serial line cutter, the reconnect backoff, the setup network's
+//! DNS, the reset-pattern and crash counters, the link session and the firmware receiver.
+//! Design: docs/design/device-link.md.
 
 #[allow(clippy::all, dead_code, unused_imports, missing_docs)]
 pub mod messages {
@@ -12,6 +13,7 @@ pub mod messages {
 
 pub mod backoff;
 pub mod boot;
+pub mod captive;
 pub mod crypto;
 pub mod jp1;
 pub mod link;
