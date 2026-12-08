@@ -13,6 +13,13 @@ import {
   type Discovery,
   type TokenSet,
 } from '../auth/oidc';
+import {
+  isSharedIssuer,
+  loginCommandFor,
+  normalizeIssuer,
+  noteAudience,
+  sessionPath,
+} from '../../../olve/src/session';
 import { renderQr } from '../auth/terminal-qr';
 import { CliError, describe, ExitCode } from '../errors';
 import { saveProfile, type LoginFlow } from '../profiles';
@@ -47,6 +54,11 @@ Then \`wkvm switches --profile beta\`; \`wkvm profile list\` shows them.
 A profile remembers its instance and the flow its last login forced, so logging in again
 needs only \`wkvm login --profile beta\`; a new --url, --device or --browser replaces them.
 
+An instance that signs in through the central Dex (its OIDC authority is that Dex,
+e.g. https://auth.ovea.pro/dex) uses the shared Olve session instead: \`wkvm login\` records
+the instance in the profile and in ~/.olve, and says to run \`olve login\` when that session
+does not cover the instance yet. wkvm then takes its tokens from \`olve\`'s session.
+
 wkvm login --check   Whether the login works, without logging in: asks the server (the
 token refreshed first if it is expiring), then prints the user and the instance and exits 0,
 or says to run \`wkvm login\` and exits 1. --json prints { ok, user, instance }.`,
@@ -58,6 +70,7 @@ or says to run \`wkvm login\` and exits 1. --json prints { ok, user, instance }.
         'This server exposes no OIDC config (Auth:Frontend:* unset), so there is nothing to log in to. Use --token instead.',
       );
     const { authority, clientId } = frontend;
+    if (isSharedIssuer(authority, ctx.env)) return sharedLogin(ctx, authority, clientId);
     const scope = frontend.scopes || DEFAULT_SCOPES;
     const discovery = await discover(ctx.fetch, authority);
 
@@ -106,6 +119,34 @@ or says to run \`wkvm login\` and exits 1. --json prints { ok, user, instance }.
     });
   },
 };
+
+/**
+ * An instance on the central Dex: the profile points at the shared Olve session, which `olve login`
+ * owns. Records the instance there, so the next `olve login` covers it.
+ */
+function sharedLogin(ctx: CommandContext, authority: string, clientId: string): void {
+  const issuer = normalizeIssuer(authority);
+  ctx.profile.apiUrl = ctx.apiUrl;
+  ctx.profile.shared = { issuer, audience: clientId };
+  ctx.profile.auth = null;
+  saveProfile(ctx.configPath, ctx.profile);
+  const { covered, user } = noteAudience(sessionPath(ctx.env), issuer, clientId);
+  const login = loginCommandFor(issuer);
+  ctx.out.emit(
+    { apiUrl: ctx.apiUrl, authority: issuer, shared: true, covered, user },
+    () => {
+      if (covered)
+        ctx.out.line(
+          `${ctx.apiUrl} signs in through the Olve session for ${issuer}; signed in${user ? ` as ${user}` : ''}.`,
+        );
+    },
+  );
+  if (covered) return;
+  ctx.stderr(
+    `${ctx.apiUrl} signs in through the Olve session for ${issuer}, which does not cover it yet. Run \`${login}\`.`,
+  );
+  ctx.exitCode = ExitCode.Failure;
+}
 
 /** `wkvm login --check`: the switch list, a cheap authenticated GET, decides; the user comes from the token's claims. */
 async function checkLogin(ctx: CommandContext): Promise<void> {
@@ -309,6 +350,14 @@ export const logoutCommand: Command = {
   usesApi: false,
   summary: "Forget the profile's login (its instance is kept)",
   async run(ctx) {
+    if (ctx.profile.shared) {
+      ctx.out.emit({ profile: ctx.profile.name, loggedOut: false, shared: true }, () =>
+        ctx.out.line(
+          `Profile '${ctx.profile.name}' uses the shared Olve session for ${ctx.profile.shared!.issuer}; \`olve logout\` signs out of it.`,
+        ),
+      );
+      return;
+    }
     const had = !!ctx.profile.auth?.accessToken;
     ctx.profile.auth = null;
     saveProfile(ctx.configPath, ctx.profile);

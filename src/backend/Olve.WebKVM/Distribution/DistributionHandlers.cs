@@ -6,7 +6,7 @@ using Olve.WebKVM.Configuration;
 namespace Olve.WebKVM.Distribution;
 
 /// <summary>
-/// Where the image keeps the <c>wkvm</c> binaries built from its own commit: <c>Cli:Directory</c>, else
+/// Where the image keeps the <c>wkvm</c> and <c>olve</c> binaries built from its own commit: <c>Cli:Directory</c>, else
 /// <c>cli/</c> beside the app. A local <c>dotnet run</c> has none, so downloads answer 404 there.
 /// </summary>
 public sealed class CliFiles(IConfiguration configuration)
@@ -15,6 +15,8 @@ public sealed class CliFiles(IConfiguration configuration)
     public static readonly IReadOnlySet<string> Assets = new HashSet<string>(StringComparer.Ordinal)
     {
         "wkvm-linux-x64", "wkvm-linux-arm64", "wkvm-darwin-arm64", "wkvm-darwin-x64", "wkvm-win-x64.exe",
+        // olve: the shared sign-in of the Olve CLIs, for instances on the central Dex (src/olve/).
+        "olve-linux-x64", "olve-linux-arm64", "olve-darwin-arm64", "olve-darwin-x64", "olve-win-x64.exe",
     };
 
     public string Directory => configuration["Cli:Directory"] is { Length: > 0 } configured
@@ -33,7 +35,7 @@ public sealed class PublicUrl(IConfiguration configuration, IHttpContextAccessor
         : http.HttpContext is { } context ? $"{context.Request.Scheme}://{context.Request.Host}" : "http://localhost";
 }
 
-/// <summary>Anonymous downloads of <c>wkvm</c>, so it can be installed before there is a token.</summary>
+/// <summary>Anonymous downloads of <c>wkvm</c> and <c>olve</c>, so they can be installed before there is a token.</summary>
 [OperationHandler]
 public sealed class DownloadCliHandler(CliFiles files) : Contract.ICliDownloadsDownloadHandler
 {

@@ -32,7 +32,7 @@ export async function smokeTest(ctx: Ctx, release: Infer<typeof HelmRelease>) {
 
   await checkSpa(ctx, url);
 
-  // wkvm is served by the server it was built with (anonymous).
+  // wkvm (and olve) are served by the server they were built with (anonymous).
   for (const [path, start] of [
     ['/install.sh', '#!/bin/sh'],
     ['/install.ps1', '# Installs wkvm'],
@@ -43,12 +43,15 @@ export async function smokeTest(ctx: Ctx, release: Infer<typeof HelmRelease>) {
       `${path} answered ${install.status}, not the install script`,
     );
   }
-  const binary = await ctx.http.fetch(`${url}/download/wkvm-linux-x64`);
-  const size = (await binary.arrayBuffer()).byteLength;
-  check(
-    binary.status === 200 && size > 1_000_000,
-    `/download/wkvm-linux-x64 answered ${binary.status} with ${size} bytes`,
-  );
+  // olve, the shared sign-in of the Olve CLIs, is served beside it.
+  for (const asset of ['wkvm-linux-x64', 'olve-linux-x64']) {
+    const binary = await ctx.http.fetch(`${url}/download/${asset}`);
+    const size = (await binary.arrayBuffer()).byteLength;
+    check(
+      binary.status === 200 && size > 1_000_000,
+      `/download/${asset} answered ${binary.status} with ${size} bytes`,
+    );
+  }
 
   const read = await ctx.http.fetch(`${url}/api/switches`, { method: 'GET' });
   check(

@@ -18,7 +18,8 @@ public class DistributionTests(ApiTarget target)
         await Assert.That(script).StartsWith("#!/bin/sh");
         // The host is PublicUrl when set (beta's tests reach it in-cluster), so only the shape is asserted.
         await Assert.That(script).Matches(@"base=""\$\{WKVM_BASE_URL:-https?://[^/""]+\}""");
-        await Assert.That(script).Contains("curl -fsSL \"$base/download/$asset\"");
+        await Assert.That(script).Contains("for cli in wkvm olve; do");
+        await Assert.That(script).Contains("curl -fsSL \"$base/download/$cli-$platform\"");
     }
 
     [Test]
@@ -30,7 +31,8 @@ public class DistributionTests(ApiTarget target)
         var script = await response.Content.ReadAsStringAsync();
 
         await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.OK);
-        await Assert.That(script).Matches(@"-Uri 'https?://[^/']+/download/wkvm-win-x64\.exe'");
+        await Assert.That(script).Contains("foreach ($cli in 'wkvm', 'olve')");
+        await Assert.That(script).Matches(@"-Uri ""https?://[^/""]+/download/\$cli-win-x64\.exe""");
         await Assert.That(script).DoesNotContain("__WKVM_BASE_URL__");
     }
 
