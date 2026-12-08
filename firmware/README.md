@@ -1,0 +1,162 @@
+# WebKVM firmware
+
+WebKVM's own firmware for the Seeed XIAO ESP32-C3 inside a KCEVE switch. It replaces the ESPHome builds and talks
+to WebKVM over the device link. Design: [docs/design/device-link.md](../docs/design/device-link.md), "Firmware
+(Rust)".
+
+| Crate | What |
+| --- | --- |
+| `protocol/` | The device contract's types, generated from its JSON Schema by typify. Also the firmware logic that doesn't need the chip, tested on the build machine: the setup crypto, the `JP1` decoder, the serial line cutter, the reconnect backoff, the setup network's DNS, the reset-pattern and crash counters, the link session and the firmware receiver. |
+| `xiao/` | The ESP-IDF binary (std, `esp-idf-svc`). It depends on `protocol` by path. |
+
+They are two crates, not a workspace, so each keeps its own target.
+
+## Status
+
+- **Built, not yet run on a chip.** Everything in `xiao/` compiles to an image that fits the app slot.
+- **Tested on the build machine:**
+  - the `protocol` crate's unit tests;
+  - the contract's golden examples, round-tripped, with the setup run through as one conversation;
+  - the `JP1` decoder replayed against two bench logs from 2026-12-08 (`protocol/tests/bench/`).
+- **Still to check on the bench:**
+  - Wi-Fi;
+  - the setup page and its captive portal on phones;
+  - TLS to the link host;
+  - OTA and rollback;
+  - the switch's lines;
+  - P-256 timing.
+
+  See [First flash on a spare XIAO](#first-flash-on-a-spare-xiao).
+
+## What the firmware does
+
+| Part | Where | Behaviour |
+| --- | --- | --- |
+| Boot | `xiao/src/main.rs` | Reads the reset reason and the OTA slot. Counts short power-ups for the reset pattern and crashes for safe mode (`protocol::boot`). Starts the switch's lines unless in safe mode, then Wi-Fi, then setup or the link. |
+| Setup | `wifi.rs`, `portal.rs`, `setup.html` | While unprovisioned, runs the setup network `WebKVM-setup-XXXX` (WPA3-SAE, password `webkvm-setup`, the MAC's last 2 bytes) at 192.168.4.1, next to an idle station. The plain form takes the network (from a scan), its password, the link host and the setup code. A DNS server sends every name to the page, and every other HTTP path redirects there. The device joins the network with the setup network still up, then opens the link with `Setup <code>`. It shows the confirmation code, stores the credential, and says "done". The setup network goes down a minute after "done", or 30 minutes after boot if no setup is under way. |
+| Link | `link.rs`, `ws.rs` | `wss://<host>/device/link` with subprotocol `webkvm-device.1`, `Authorization: Device …` and ESP-IDF's CA bundle. Each socket gets a new `protocol::link::Session` (hello, welcome, ids and acks). The client pings every 20 s and drops after 10 s without a pong. Reconnects back off from 1 s to 60 s with jitter. A refused credential (401 or 4001), 4002 and 4004 go to the slowest backoff. `esp_websocket_client` is used directly, because `EspWebSocketClient` reports neither the close codes nor a refused upgrade's status. |
+| Presses | `hw.rs` | K1–K4 on GPIO3–6. Each line is open-drain, set released before its output is enabled, and pulled low for 150 ms. One press at a time, with a queue of 4, each answered with `pressed` once released. |
+| `JP1` | `hw.rs`, `protocol/src/jp1.rs` | `GPIO1` → GPIO7, `GPIO2` → GPIO10, `SW` → GPIO20: inputs without pulls, sampled every 10 ms. The decoder is the ESPHome lambda, ported faithfully. Sends `state` on adoption and on each change. |
+| Serial log | `hw.rs`, `protocol/src/serial.rs` | UART1 RX on GPIO8 at 115200 with a 4 KB buffer. Lines are cut as ESPHome cut them and numbered per boot. Batches of up to 20 lines go every 250 ms. A ring of 50 serves `replay-serial`, and a queue of 100 carries lines across a disconnect. |
+| Logs, health | `logger.rs`, `link.rs` | The firmware's log goes to the USB console and to a RAM ring of 100 lines. The ring sends up to 20 lines a second as `log`, including lines from while the link was down. `health` (signal, heap, chip temperature, uptime) goes every 60 s. |
+| OTA | `ota.rs`, `protocol/src/ota.rs` | `firmware` is checked against the running version, the slot size, a press in progress and a running update. Binary frames are written in the WebSocket task, so a slow flash write holds back the socket, not RAM. Progress goes every 16 KiB. The SHA-256 is checked, then ESP-IDF's image checks, then the device sets the boot slot, reports `rebooting` and restarts. The new image boots on trial and is marked valid at `welcome`. If it doesn't get there within 10 minutes (30 while unprovisioned), it rolls back. |
+| Safe mode | `main.rs`, `protocol/src/boot.rs` | Three crashes in a row (panic or watchdog, each within 60 s of start-up) start safe mode. Only Wi-Fi, the link, logs, health and firmware updates run. The switch's pins stay high-Z, and presses and replay are refused. A clean minute clears the count. |
+| Watchdogs | `sdkconfig.defaults`, `sys.rs` | The task watchdog (10 s, panicking) watches the main loop, the link and the press task. The interrupt watchdog is on. Wi-Fi down for 15 minutes on a set-up device restarts it. |
+| Reset to setup | `main.rs`, `link.rs`, `console.rs` | Triggered by `reset` from WebKVM, five short power-ups in a row, BOOT held 10 s, or `reset-setup` on the console. It wipes the Wi-Fi, link host, device id and credential (credential first), then restarts. |
+| Console | `console.rs` | The XIAO's USB Serial/JTAG: ESP-IDF's log plus `status`, `log debug`, `log info`, `reset-setup`, `restart` and `help`. |
+
+**Flash storage:**
+- NVS namespace `webkvm`:
+  - `wifi_ssid`, `wifi_pass`, `link_host`, `device_id`, `credential`;
+  - `boot_count` (the reset pattern);
+  - `crash_count` and `crash_armed` (safe mode).
+- Wi-Fi keeps nothing of its own in flash.
+- ESPHome's namespaces are left alone.
+
+## Toolchain
+
+The `xiao` build needs Linux or macOS. These are the user-local steps used on the build machine:
+1. **Rust:**
+   - `rustup`. `rust-toolchain.toml` pins `nightly-2026-10-19` with `rust-src` and `rustfmt`; the first `cargo`
+     call installs it. `esp-idf-sys` formats its bindings with `rustfmt`.
+   - `cargo install ldproxy`, the linker wrapper.
+   - `cargo install espflash`, for flashing and monitoring on the bench only.
+2. **For ESP-IDF:** Python 3 with `venv`, git, CMake and Ninja.
+   - The first `cargo build` in `xiao/` downloads ESP-IDF v5.5.6 (the ESPHome builds' version) and its RISC-V GCC
+     into `xiao/.embuild` (about 5.5 GB).
+   - **If `python3 -m venv` fails for want of `ensurepip`** (Debian and Ubuntu without `python3-venv`), make the
+     venv ESP-IDF expects yourself, then build again:
+
+     ```sh
+     python3 -m venv --without-pip xiao/.embuild/espressif/python_env/idf5.5_py3.12_env
+     curl -sS https://bootstrap.pypa.io/get-pip.py | xiao/.embuild/espressif/python_env/idf5.5_py3.12_env/bin/python
+     ```
+3. **The pipeline** is meant to build with Espressif's `espressif/idf-rust` image, pinned by tag. It isn't set up
+   yet.
+
+## Build and test
+
+The contract's JSON Schema must be compiled first. `protocol/build.rs` reads `artifacts/device/device-link.json`,
+or the file `WEBKVM_DEVICE_SCHEMA` names:
+
+```sh
+cd src/spec && bun install && bun run compile:device
+```
+
+**Host tests:**
+
+```sh
+cd firmware/protocol && cargo test
+```
+
+**Firmware:**
+- Build it:
+
+  ```sh
+  cd firmware/xiao && cargo build --release
+  ```
+
+- The firmware's version is `WEBKVM_VERSION`, or the crate's version when that is unset. The pipeline passes
+  WebKVM's version.
+- Make the app image with ESP-IDF's own `elf2image` flags (the ESPHome builds' flash settings and chip revisions):
+
+  ```sh
+  cd firmware/xiao
+  .embuild/espressif/python_env/idf5.5_py3.12_env/bin/python -m esptool --chip esp32c3 elf2image \
+    --flash_mode dio --flash_freq 80m --flash_size 4MB --elf-sha256-offset 0xb0 \
+    --min-rev 3 --min-rev-full 3 --max-rev-full 199 \
+    -o target/webkvm-xiao.bin target/riscv32imc-esp-espidf/release/webkvm-xiao
+  ```
+
+## Size
+
+- **The release image is 1,279,360 bytes,** 69.7% of one 1.75 MiB app slot (`0x1C0000` = 1,835,008 bytes), with
+  555,648 bytes to spare. The figure is for 2026-12-08.
+- **The build doesn't check the size,** so check it after a change.
+- **Three things keep the image small:**
+  - typify's pattern checks run in `protocol/src/pattern.rs`, not the `regress` engine (about 150 KB).
+    `protocol/build.rs` rewrites them, and fails on a pattern that module can't check.
+  - `build-std-features = ["optimize_for_size"]` drops std's backtrace symboliser.
+  - mbedTLS is built as a TLS client only.
+- **Without these, the first build came to 1,827,440 bytes,** 7.5 KB under the limit.
+
+The partition table (`xiao/partitions.csv`) and the boot settings match the ESPHome builds. The flash size, mode
+and frequency, the chip revisions, rollback, and the table at `0x8000` were checked against `desk-kvm`'s
+`sdkconfig`. So the two OTA into each other.
+
+## First flash on a spare XIAO
+
+This is a bench step, and it is not done yet. Use a **spare** XIAO on the bench, not one inside a switch.
+**USB-C must never be plugged into a XIAO powered from a switch.** The XIAO's 5 V pad is its USB VBUS with no
+diode. On the carrier board, pull the LINK shunt (J3) and unplug the switch harness (J2) first.
+
+1. **Flash ESPHome to the spare XIAO by USB,** as for any ESPHome node. Check that it comes up on Wi-Fi.
+2. **Make a setup in WebKVM** (Add device) and note the setup code and the link host.
+3. **OTA the Rust image through ESPHome:**
+
+   ```sh
+   esphome upload <node>.yaml --device <host> --file firmware/xiao/target/webkvm-xiao.bin
+   ```
+
+   ESPHome takes the OTA password from `ESPHOME_OTA_PASSWORD`. ESPHome's bootloader now boots the Rust app on
+   trial. Watching the USB console during this test is fine, because the spare XIAO is powered from USB only.
+4. **Check the first boot:**
+   - The console shows `WebKVM firmware … on ota_1 (on trial)`, or `ota_0`.
+   - The network `WebKVM-setup-XXXX` appears.
+   - `status` prints the boot state.
+5. **Run the setup.** Join the network with a phone (password `webkvm-setup`). The page should open by itself. If
+   it doesn't, browse to `http://192.168.4.1/`. Fill in the form, then type the 6-digit code into WebKVM.
+   Check:
+   - the page says "done";
+   - the console shows `this image is marked valid`;
+   - WebKVM shows the device and its firmware;
+   - the setup network goes down a minute later.
+6. **Check the rollback.** Flash ESPHome again, OTA the image again, and don't run the setup. It should roll back
+   to ESPHome after 30 minutes. A restart during the trial rolls back at once.
+7. **Check the rest:**
+   - Five short power-ups (under 5 s each, 2 s off between) start setup again.
+   - BOOT held 10 s does the same.
+   - P-256 time at setup (the setup log's timestamps).
+   - Free heap in `health`.
+
+Once this passes, the migration of the three switches follows the design's "Migration of the three XIAOs".
