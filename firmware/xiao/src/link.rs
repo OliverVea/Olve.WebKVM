@@ -76,7 +76,7 @@ pub fn start(
 ) -> anyhow::Result<()> {
     let link =
         Link { shared, events, tx, presses, generation: 0, backoff: Backoff::new(), ota: Arc::new(Mutex::new(None)) };
-    std::thread::Builder::new().name("link".into()).stack_size(20 * 1024).spawn(move || link.run())?;
+    std::thread::Builder::new().name("link".into()).stack_size(12 * 1024).spawn(move || link.run())?;
     Ok(())
 }
 

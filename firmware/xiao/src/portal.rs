@@ -30,7 +30,7 @@ pub fn start(shared: Arc<Shared>) -> anyhow::Result<Portal> {
     let mut server = EspHttpServer::new(&Configuration {
         uri_match_wildcard: true,
         max_uri_handlers: 8,
-        stack_size: 8 * 1024,
+        stack_size: 9 * 1024,
         ..Default::default()
     })?;
 
@@ -122,7 +122,7 @@ pub fn start(shared: Arc<Shared>) -> anyhow::Result<Portal> {
 /// Answers every A query from the setup network with the device's address on it.
 fn start_dns() -> anyhow::Result<()> {
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 53))?;
-    std::thread::Builder::new().name("dns".into()).stack_size(6 * 1024).spawn(move || {
+    std::thread::Builder::new().name("dns".into()).stack_size(3 * 1024).spawn(move || {
         let _task = sys::name_this_task("dns");
         let mut buf = [0u8; 512];
         loop {
@@ -146,7 +146,7 @@ fn start_dns() -> anyhow::Result<()> {
 /// One setup attempt at a time: join the network, then point the link at WebKVM with the setup code.
 fn start_worker(shared: Arc<Shared>) -> anyhow::Result<SyncSender<SetupForm>> {
     let (tx, rx) = sync_channel::<SetupForm>(1);
-    std::thread::Builder::new().name("setup".into()).stack_size(8 * 1024).spawn(move || {
+    std::thread::Builder::new().name("setup".into()).stack_size(5 * 1024).spawn(move || {
         let _task = sys::name_this_task("setup");
         while let Ok(form) = rx.recv() {
             join_and_connect(&shared, form);

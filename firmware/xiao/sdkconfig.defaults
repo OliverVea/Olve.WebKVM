@@ -39,10 +39,11 @@ CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
 CONFIG_LOG_DEFAULT_LEVEL_INFO=y
 
-# Stacks: Rust needs more than C's defaults.
-CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
+# Stacks: about twice the most each task used on the bench (`mem` on the console), 3 KB at least; the threads' own
+# sizes are in the code. The event task runs the Wi-Fi handlers, which log.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
 CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096
-CONFIG_FREERTOS_IDLE_TASK_STACKSIZE=4096
+CONFIG_FREERTOS_IDLE_TASK_STACKSIZE=2048
 CONFIG_PTHREAD_TASK_STACK_SIZE_DEFAULT=8192
 
 # Sockets: the setup page's server (up to 7), its DNS, the link and spares.
