@@ -25,3 +25,6 @@ export const AOT_PACKAGES = ['clang', 'zlib1g-dev'];
 
 /** Chromium and its system libraries for the SPA's screenshots, at the version tools/screenshots pins playwright-core to. */
 export const PLAYWRIGHT_IMAGE = 'mcr.microsoft.com/playwright:v1.65.1-noble';
+
+/** rustup for the firmware's host tests; firmware/rust-toolchain.toml then installs its pinned nightly. */
+export const RUST_IMAGE = 'rust:1.100.0-slim-trixie';

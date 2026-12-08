@@ -28,6 +28,7 @@ docs/STANDARDS.md                       MUST/SHOULD rules for API behaviour, cod
 tools/check.sh                          The checks; the pipeline's test step runs --full
 tools/api-image.sh                      The API tests against the Docker image, or --native the AOT binary (the AOT check)
 tools/screenshots.sh                    The SPA's screenshots for Olve.Regression (tools/screenshots/: the views, the fake API)
+tools/firmware-test.sh                  The firmware's host tests (firmware/protocol)
 tools/version.cs                        CalVer versions
 tools/template-parity.ts                What the olve-api template has that this repo lacks (Template parity)
 .template.json                          The template version this repo synced with, and its opt-outs
@@ -298,6 +299,15 @@ viewport is a new screenshot and a missing one, both reviewed. To check a UI cha
 `reg submit webkvm artifacts/screenshots/*.png --platform chromium --commit $(git rev-parse HEAD)` (skill
 `ovea-regression`). An approved preview pre-approves the same pixels in the push's review.
 
+### Firmware
+
+`tools/firmware-test.sh` runs the firmware's host tests: it compiles the device contract's JSON Schema, then runs
+`cargo fmt --check` and `cargo test --locked` in `firmware/protocol` (the contract's Rust types against its golden
+examples, and the logic that doesn't need the chip) on the nightly that `firmware/rust-toolchain.toml` pins, which
+rustup installs on first use. It needs bun and rustup. A tree without `firmware/` has nothing to test, and the
+pipeline's `firmware-test` is then skipped. The pipeline doesn't build the firmware image (`firmware/xiao`): that
+needs ESP-IDF (`firmware/README.md`, "Toolchain") in a build image of its own.
+
 ## Deploy
 
 `.pipelines/pipeline.ts` on Olve.Pipelines v2 (pipeline "Olve.WebKVM"); pushing to `main` deploys.
@@ -307,7 +317,7 @@ with `pl dev describe`.
 1. `source` (the pushed commit), then `build` (kaniko, base images through the homelab pull-through
    caches) ∥ `test` (`tools/check.sh --full`) ∥ `image-test` (`tools/api-image.sh --native`: the API suite
    against the AOT binary, with presses, fake devices and the ESPHome driver against fake XIAOs; the chiseled image
-   itself first runs on beta) ∥ `screenshots` (`tools/screenshots.sh`).
+   itself first runs on beta) ∥ `firmware-test` (`tools/firmware-test.sh`) ∥ `screenshots` (`tools/screenshots.sh`).
 2. `deploy-beta` (Helm, `apps-beta`) → `beta-test` ∥ `visual-review`. `beta-test`: the whole API test suite
    against beta's in-cluster Service with beta's machine token (`BETA_TOKEN`) and fake devices on its device
    link (`API_FAKE_DEVICES=1`, never `API_MAY_PRESS`), that beta's Dex answers discovery with the issuer the SPA
@@ -317,8 +327,8 @@ with `pl dev describe`.
 3. `deploy-prod` (`apps`) → `prod-test`: read-only smoke test (`/health`, `/api/auth-config`,
    the SPA, and an anonymous read and write of the switch API and an anonymous `/device/link` answering 401).
 
-A pull request gets `ci` (`.pipelines/ci.ts`): `source`, then `test` ∥ `image-test` ∥ `screenshots` (shot, not
-reviewed), deploying nothing; its result is the pull request's `olve/ci` status.
+A pull request gets `ci` (`.pipelines/ci.ts`): `source`, then `test` ∥ `image-test` ∥ `firmware-test` ∥ `screenshots`
+(shot, not reviewed), deploying nothing; its result is the pull request's `olve/ci` status.
 
 Any failure stops the run before prod; `deployTo=beta` stops after beta. Secrets are by name only
 (`GITHUB_TOKEN`, `SSH_PRIVATE_KEY`, `BETA_TOKEN`, `REG_TOKEN`, `DEX_GITHUB_SECRET_BETA`, `DEX_GITHUB_SECRET_PROD`,

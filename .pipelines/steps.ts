@@ -15,6 +15,7 @@ import {
   DOTNET_SDK_IMAGE,
   installBun,
   PLAYWRIGHT_IMAGE,
+  RUST_IMAGE,
 } from './lib/toolchain';
 import * as M from './models';
 
@@ -83,6 +84,28 @@ export const screenshots = implement(
       platform: 'chromium',
       files: await ctx.output.dir(out, { name: 'screenshots' }),
     };
+  },
+);
+
+// The firmware joins main from its own branch; until it has, a tree has nothing for this step.
+export const firmwareTest = implement(
+  step({
+    name: 'firmware-test',
+    description:
+      "The firmware's host tests (`tools/firmware-test.sh`): the protocol crate's formatting and `cargo test` on its pinned nightly, against the device contract compiled from this commit. Skipped while the tree has no firmware/protocol.",
+    image: RUST_IMAGE,
+    input: { source: Source },
+    timeoutSeconds: 1200,
+  }),
+  async ({ source }, ctx) => {
+    const tree = await ctx.files.fetch(source.tree);
+    const hasFirmware = await ctx.readText(`${tree}/firmware/protocol/Cargo.toml`).then(
+      () => true,
+      () => false,
+    );
+    if (!hasFirmware) return ctx.skip('no firmware/protocol in this commit');
+    await installBun(ctx, 'curl');
+    await ctx.exec(['bash', 'tools/firmware-test.sh'], { cwd: tree });
   },
 );
 
