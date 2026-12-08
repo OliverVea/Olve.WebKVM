@@ -11,4 +11,7 @@ public sealed record SwitchReading(KvmSwitch Switch, bool Connected, KvmState? S
 {
     /// <summary>A device switch's device, as its <c>connection</c> shows it; null for an ESPHome switch.</summary>
     public DeviceView? Device { get; init; }
+
+    /// <summary>Its inputs and output as its serial log last told them.</summary>
+    public SwitchSignals Signals { get; init; } = SwitchSignals.Unknown;
 }

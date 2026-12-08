@@ -6,6 +6,8 @@ using Olve.Utilities.Ids;
 using Olve.Utilities.Stores;
 using Olve.WebKVM.Devices;
 using Olve.WebKVM.Drivers;
+using Olve.WebKVM.Machines;
+using Olve.WebKVM.Profiles;
 using Olve.WebKVM.Requests;
 using Olve.WebKVM.Streaming;
 using Olve.WebKVM.Switches;
@@ -22,7 +24,10 @@ public sealed class ChangeEventRegistrationTests : IDisposable
     private readonly EntityStore<SwitchRequest> _requests = new([]);
     private readonly EntityStore<Device> _devices = new([]);
     private readonly EntityStore<DeviceSetup> _setups = new([]);
+    private readonly EntityStore<Machine> _machines = new([]);
+    private readonly EntityStore<Profile> _profiles = new([]);
     private readonly ChangeBroadcaster _broadcaster = new(new FakeTimeProvider(), NullLogger<ChangeBroadcaster>.Instance);
+    private readonly SwitchLogs _logs;
     private readonly ChangeSubscription _subscription;
     private readonly FakeTimeProvider _time = new();
     private readonly FakeKvmDriver _driver = new();
@@ -31,7 +36,9 @@ public sealed class ChangeEventRegistrationTests : IDisposable
     public ChangeEventRegistrationTests()
     {
         var readings = new SwitchService(_switches, _observations, TestDevices.Views(_devices));
-        _ = new ChangeEventRegistration(_switches, _observations, _requests, _devices, _setups, readings, _broadcaster).OnStartupAsync(CancellationToken.None);
+        _logs = new SwitchLogs(_broadcaster, _time);
+        _ = new ChangeEventRegistration(_switches, _observations, _requests, _devices, _setups, readings, _broadcaster, _machines, _profiles, _logs)
+            .OnStartupAsync(CancellationToken.None);
         _subscription = _broadcaster.Subscribe(null);
     }
 
@@ -200,5 +207,54 @@ public sealed class ChangeEventRegistrationTests : IDisposable
 
         await Assert.That(queue.Find(accepted.Id)).IsNull();
         await Assert.That(Drain()).IsEmpty();
+    }
+
+    [Test]
+    public async Task MachineChanges_PublishMachineEvents()
+    {
+        var machine = new Machine(Id.New<Machine>(), "Laptop", [new SwitchTarget(Kvm.Id, 2)]);
+
+        _machines.Set(machine);
+        _machines.Set(machine with { Name = "Laptop 2" });
+        _ = _machines.Delete(machine.Id);
+
+        var events = Drain();
+        await Assert.That(events.Select(e => e.GetType().Name)).IsEquivalentTo(
+            ["MachineChangedEvent", "MachineChangedEvent", "MachineRemovedEvent"],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(((Contract.MachineChangedEvent)events[1]).Inputs.Single().Input).IsEqualTo(2);
+        await Assert.That(Json(events[1])).StartsWith("""{"type":"machine.changed",""");
+        await Assert.That(Json(events[2])).StartsWith("""{"type":"machine.removed",""");
+    }
+
+    [Test]
+    public async Task ProfileChanges_PublishProfileEvents()
+    {
+        var profile = new Profile(Id.New<Profile>(), "Work", [new SwitchTarget(Kvm.Id, 1)]);
+
+        _profiles.Set(profile);
+        _ = _profiles.Delete(profile.Id);
+
+        var events = Drain();
+        await Assert.That(Json(events[0])).StartsWith("""{"type":"profile.changed",""");
+        await Assert.That(((Contract.ProfileRemovedEvent)events[1]).Name).IsEqualTo("Work");
+    }
+
+    [Test]
+    public async Task LogLine_PublishesSwitchLog_AndTheSwitchShowsWhatItChanged()
+    {
+        var entry = _logs.Append(Kvm.Id, new KvmLogLine(KvmLogSource.Serial, "Port3:RxReceiving") { Boot = "0e3e", Sequence = 1 })!;
+        _observations.Set(new SwitchObservation(Kvm.Id, true, new KvmState(KvmPower.On, 1))
+        {
+            Signals = SwitchSignals.Unknown.WithSource(1, InputSource.Receiving),
+        });
+
+        var events = Drain();
+        var log = (Contract.SwitchLogEvent)events[0];
+        await Assert.That(log.SwitchId).IsEqualTo(Kvm.Id);
+        await Assert.That(log.Lines.Single().Id).IsEqualTo(entry.Id);
+        await Assert.That(log.Lines.Single().Source).IsEqualTo(Contract.SwitchLogSource.Serial);
+        await Assert.That(Json(events[0])).StartsWith("""{"type":"switch.log",""");
+        await Assert.That(((Contract.SwitchStateEvent)events[1]).Inputs[0].Source).IsEqualTo(Contract.InputSource.Receiving);
     }
 }

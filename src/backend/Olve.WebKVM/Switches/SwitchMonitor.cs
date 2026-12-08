@@ -12,11 +12,14 @@ namespace Olve.WebKVM.Switches;
 /// and none once removed. It is the one place that reconnects: after <see cref="ReconnectDelay"/>, doubled for each
 /// further attempt that brings nothing, up to <see cref="MaxReconnectDelay"/> (<see cref="SwitchReconnects"/> says
 /// when). The only writer of observations, through <see cref="SwitchObservations"/>, so a switch's observations change
-/// in the order its XIAO reported them; a follow that was stopped writes nothing more.
+/// in the order its XIAO reported them; a follow that was stopped writes nothing more. Each log line goes to
+/// <see cref="SwitchLogs"/>; a new serial line, not a replay, updates the switch's signals (<see cref="SignalParser"/>),
+/// which are unknown again after a connect and whenever the switch is off or starting.
 /// </summary>
 public sealed class SwitchMonitor(
     EntityStore<KvmSwitch> switches,
     SwitchObservations observations,
+    SwitchLogs logs,
     IKvmDriver driver,
     SwitchReconnects reconnects,
     KvmSettings settings,
@@ -93,6 +96,7 @@ public sealed class SwitchMonitor(
 
             var reported = false;
             KvmState? state = null;
+            var signals = SwitchSignals.Unknown;
             try
             {
                 await foreach (var report in driver.StreamEventsAsync(current, cancellationToken))
@@ -105,10 +109,23 @@ public sealed class SwitchMonitor(
                     // Connected from the first event. A switch that doesn't report its state reads unknown, whatever its
                     // XIAO sends.
                     var next = report is KvmStateChanged changed && current.ReadsState ? changed.State : state;
-                    if (!reported || next != state)
+                    var nextSignals = report is KvmStateChanged { State.Power: not KvmPower.On } ? SwitchSignals.Unknown : signals;
+                    if (report is KvmLogLine line)
+                    {
+                        SwitchLogEntry? kept = null;
+                        _ = Write(cancellationToken, () => kept = logs.Append(current.Id, line));
+                        if (kept is not null && line is { Source: KvmLogSource.Serial, Replay: false })
+                        {
+                            nextSignals = SignalParser.Apply(nextSignals, line.Text);
+                        }
+                    }
+
+                    if (!reported || next != state || nextSignals != signals)
                     {
                         state = next;
-                        _ = Write(cancellationToken, () => observations.Set(new SwitchObservation(current.Id, true, next)));
+                        signals = nextSignals;
+                        var observation = new SwitchObservation(current.Id, true, next) { Signals = nextSignals };
+                        _ = Write(cancellationToken, () => observations.Set(observation));
                     }
 
                     reported = true;

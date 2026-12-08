@@ -21,8 +21,12 @@ public sealed class SwitchService(
     /// <summary>The switch with what was last observed of it; unavailable before anything was.</summary>
     public SwitchReading Read(KvmSwitch kvmSwitch) =>
         observations.TryGet(kvmSwitch.Id, out var observation) && observation is not null
-            ? Read(kvmSwitch, observation.Connected, observation.State)
+            ? Read(kvmSwitch, observation)
             : Read(kvmSwitch, false, null);
+
+    /// <summary>The switch as <paramref name="observation"/> shows it.</summary>
+    public SwitchReading Read(KvmSwitch kvmSwitch, SwitchObservation observation) =>
+        Read(kvmSwitch, observation.Connected, observation.State) with { Signals = observation.Signals };
 
     /// <summary>The switch as observed: <paramref name="connected"/>, in <paramref name="state"/>.</summary>
     public SwitchReading Read(KvmSwitch kvmSwitch, bool connected, KvmState? state) =>

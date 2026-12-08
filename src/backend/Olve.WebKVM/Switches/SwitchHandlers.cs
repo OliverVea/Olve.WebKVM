@@ -13,6 +13,8 @@ namespace Olve.WebKVM.Switches;
 // is the one SwitchMonitor last observed, never read from a XIAO on a request and never persisted.
 internal static partial class SwitchMapping
 {
+    private const int MaxLabelLength = 40;
+
     public static Contract.KvmSwitch ToContract(this SwitchReading reading) => new()
     {
         Id = reading.Switch.Id,
@@ -42,35 +44,69 @@ internal static partial class SwitchMapping
                 _ => Contract.SwitchState.Unknown,
             },
         ActiveInput = reading is { Connected: true, State: { Power: KvmPower.On } on } ? on.ActiveInput : null,
+        Inputs = [.. Enumerable.Range(1, reading.Switch.InputCount).Select(input => new Contract.SwitchInputStatus
+        {
+            Input = input,
+            Label = reading.Switch.LabelOf(input),
+            Source = reading.Connected ? reading.Signals.SourceOf(input).ToContract() : Contract.InputSource.Unknown,
+        })],
+        Output = reading.Connected ? reading.Signals.Output.ToContract() : Contract.OutputSink.Unknown,
     };
+
+    public static Contract.InputSource ToContract(this InputSource source) =>
+        source switch
+        {
+            InputSource.None => Contract.InputSource.None,
+            InputSource.Detected => Contract.InputSource.Detected,
+            InputSource.Receiving => Contract.InputSource.Receiving,
+            _ => Contract.InputSource.Unknown,
+        };
+
+    public static Contract.OutputSink ToContract(this OutputSink sink) =>
+        sink switch
+        {
+            OutputSink.None => Contract.OutputSink.None,
+            OutputSink.Connected => Contract.OutputSink.Connected,
+            OutputSink.Transmitting => Contract.OutputSink.Transmitting,
+            _ => Contract.OutputSink.Unknown,
+        };
 
     /// <summary>
     /// The ESPHome switch <c>POST</c> adds, under <paramref name="id"/>. Checks what the contract states but its generated
-    /// validator, which has already run, doesn't: the key's and the address's patterns.
+    /// validator, which has already run, doesn't: the key's and the address's patterns, and the labels.
     /// </summary>
     public static Result<KvmSwitch> ToSwitch(this Contract.NewSwitch added, Id<KvmSwitch> id)
     {
         Uri? address = null;
-        var checks = Result.Concat([CheckKey(added.Key), CheckAddress(added.Connection, out address)]);
+        IReadOnlyList<InputLabel> labels = [];
+        var checks = Result.Concat(
+        [
+            CheckKey(added.Key),
+            CheckAddress(added.Connection, out address),
+            added.Labels is null ? Result.Success() : CheckLabels(added.Labels, added.InputCount, out labels),
+        ]);
         if (checks.TryPickProblems(out var problems))
         {
             return problems;
         }
 
-        return new KvmSwitch(id, added.Key, added.Name, added.InputCount, new EspHomeConnection(address!), added.ReadsState);
+        return new KvmSwitch(id, added.Key, added.Name, added.InputCount, new EspHomeConnection(address!), added.ReadsState) { Labels = labels };
     }
 
     /// <summary>
     /// <paramref name="current"/> with <c>PUT</c>'s settings: an ESPHome switch takes a new address when
-    /// <c>connection</c> is given and keeps its own otherwise; a device switch takes no <c>connection</c>.
+    /// <c>connection</c> is given and keeps its own otherwise; a device switch takes no <c>connection</c>. Labels given
+    /// replace the switch's; absent, it keeps those of the inputs it still has.
     /// </summary>
     public static Result<KvmSwitch> Apply(this Contract.SwitchSettings settings, KvmSwitch current)
     {
         var connection = current.Connection;
         Uri? address = null;
+        IReadOnlyList<InputLabel> labels = [.. current.Labels.Where(l => l.Input <= settings.InputCount)];
         var checks = Result.Concat(
         [
             CheckKey(settings.Key),
+            settings.Labels is null ? Result.Success() : CheckLabels(settings.Labels, settings.InputCount, out labels),
             settings.Connection is null ? Result.Success()
             : current.Connection is DeviceConnection
                 ? new ResultProblem("Switch '{0}' is a device switch: its 'connection' comes from device setup and can't be set.", current.Key)
@@ -93,6 +129,7 @@ internal static partial class SwitchMapping
             InputCount = settings.InputCount,
             ReadsState = settings.ReadsState,
             Connection = connection,
+            Labels = labels,
         };
     }
 
@@ -105,6 +142,32 @@ internal static partial class SwitchMapping
     {
         ResultProblem[] problems = [SwitchCatalog.NotFound(id)];
         return problems.ToContract();
+    }
+
+    // At most one label per input the switch has, 1 to 40 characters; kept by input.
+    private static Result CheckLabels(IReadOnlyList<Contract.InputLabel> given, int inputCount, out IReadOnlyList<InputLabel> labels)
+    {
+        labels = [.. given.OrderBy(l => l.Input).Select(l => new InputLabel(l.Input, l.Label))];
+        List<Result> checks = [];
+        foreach (var label in given)
+        {
+            if (label.Input < 1 || label.Input > inputCount)
+            {
+                checks.Add(new ResultProblem("'labels' names input {0}; the switch has inputs 1 to {1}.", label.Input, inputCount));
+            }
+
+            if (label.Label.Length is < 1 or > MaxLabelLength)
+            {
+                checks.Add(new ResultProblem("The label of input {0} must be 1 to {1} characters.", label.Input, MaxLabelLength));
+            }
+        }
+
+        foreach (var twice in given.GroupBy(l => l.Input).Where(g => g.Count() > 1))
+        {
+            checks.Add(new ResultProblem("'labels' has more than one label for input {0}.", twice.Key));
+        }
+
+        return Result.Concat([.. checks]);
     }
 
     private static Result CheckAddress(Contract.EspHomeConnection connection, out Uri? address)

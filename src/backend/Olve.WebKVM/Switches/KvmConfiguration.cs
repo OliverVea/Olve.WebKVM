@@ -6,15 +6,15 @@ public static class KvmConfiguration
 {
     /// <summary>
     /// Reads <c>Kvm:Driver</c> (<see cref="KvmDriverKind.EspHome"/> unless set) and, for the ESPHome driver,
-    /// <c>Kvm:EspHome</c>. The ESPHome driver without its credentials stops startup: it never falls back to another
-    /// driver.
+    /// <c>Kvm:EspHome</c>; for the in-memory driver, <c>Kvm:InMemory:Simulate</c>. The ESPHome driver without its
+    /// credentials stops startup: it never falls back to another driver.
     /// </summary>
     public static KvmSettings Read(IConfiguration configuration)
     {
         var driver = configuration.GetValue("Kvm:Driver", KvmDriverKind.EspHome);
         return driver == KvmDriverKind.EspHome
             ? new KvmSettings(driver, ReadEspHome(configuration))
-            : new KvmSettings(driver);
+            : new KvmSettings(driver) { Simulate = configuration.GetValue("Kvm:InMemory:Simulate", false) };
     }
 
     // The message names the keys, never their values.

@@ -34,11 +34,16 @@ public static class KvmServices
         services.AddSingleton<SwitchObservations>();
         services.AddSingleton<SwitchReconnects>();
         services.AddSingleton<IAsyncOnStartup, SwitchMonitor>();
+
+        // A switch's log is memory only too: the last lines of this run.
+        services.AddSingleton<SwitchLogs>();
         services.TryAddSingleton(TimeProvider.System);
 
         // Switch requests are memory only: a press never survives a restart.
         services.AddSingleton(new EntityStore<SwitchRequest>([]));
         services.AddSingleton<SwitchRequestQueue>();
+        services.AddSingleton<SwitchRequestChecks>();
+        services.AddSingleton<SwitchRequestBatch>();
 
         if (settings.EspHome is { } credentials)
         {
@@ -47,6 +52,10 @@ public static class KvmServices
                 EspHomeKvmDriver.CreateHandler(),
                 provider.GetRequiredService<TimeProvider>(),
                 provider.GetRequiredService<ILogger<EspHomeKvmDriver>>()));
+        }
+        else if (settings.Simulate)
+        {
+            services.AddKeyedSingleton<IKvmDriver>(EspHomeDriver, (provider, _) => InMemoryKvmDriver.Simulating(provider.GetRequiredService<TimeProvider>()));
         }
         else
         {

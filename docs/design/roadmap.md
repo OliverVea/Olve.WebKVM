@@ -8,6 +8,7 @@
 | --- | --- | --- | --- |
 | Switches | Switches as runtime configuration (create, replace, remove through the API; persisted) | Built, not deployed | — |
 | Switches | `unavailable` next to `unknown` | Built, not deployed | — |
+| Switches | Each input's source and the output's monitor, read from the serial log (the API has both; the UI shows an input with no source) | Built, not deployed | — |
 | Deploy | WebKVM through Olve.Pipelines (public repo, chart storage volume, secrets) | Planned | — |
 | Devices | Own XIAO firmware (Rust) on a device link (one TLS WebSocket, LAN only for now), setup with a code each way, OTA with rollback ([device-link.md](device-link.md)) | Design approved; the service side built, not deployed; the firmware next | — |
 | Devices | Internet and VPN access to the device link: devices away from the home LAN (a path-scoped public host; the edge trust question returns) | Planned, after the LAN link | — |
@@ -30,3 +31,4 @@ Not planned yet; kept so the design leaves room for it.
   in and out cables would show at once: at the bench, the log had no output events at all until the monitor went
   into HDMI OUT. The device link already carries the serial log (`serial`), so this is parsing in the service. It
   feeds automatic machine recognition (above): which inputs have a machine on them, and whether it is awake.
+  Reading the sources and the monitor is built (tracker); the warnings are not.

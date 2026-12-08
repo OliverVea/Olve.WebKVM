@@ -10,7 +10,10 @@ src/
 │   ├── Olve.WebKVM/              The server (minimal API on the generated surface, Native AOT)
 │   │   ├── Configuration/              Host, logging, auth, telemetry, API wiring, the error writer
 │   │   ├── Switches/                   The switches (runtime configuration through the API, persisted), their observed state (SwitchMonitor) and endpoints
-│   │   ├── Requests/                   Switch requests: accepted (202), pressed one at a time per switch, in memory
+│   │   ├── Requests/                   Switch requests: accepted (202), pressed one at a time per switch, in memory; several at once (SwitchRequestBatch)
+│   │   ├── Targets/                    What machines and profiles share: the catalog that checks and writes them, create replays
+│   │   ├── Machines/                   Machines: a computer and the input it sits on in each switch; "Switch all here"
+│   │   ├── Profiles/                   Profiles: an input per switch for any of them, applied at once
 │   │   ├── Drivers/                    IKvmDriver, the XIAO link: in-memory, and ESPHome (the XIAOs' web servers)
 │   │   ├── Streaming/                  GET /api/events: the broadcaster and the store-change registration that feeds it
 │   │   ├── Stores/                     EntityStore snapshot persistence
@@ -78,6 +81,7 @@ Sources, highest first: command-line args (`--Port 9090`), user secrets (`dotnet
 | `Storage:Mode` | `Ephemeral` | `Ephemeral` (in-memory) or `Persistent` (snapshot to disk) |
 | `Storage:Directory` | `data` | Directory for `Persistent` snapshots |
 | `Kvm:Driver` | `EspHome` | The driver of ESPHome switches: `EspHome` (the XIAOs' ESPHome web servers) or `InMemory` (no hardware: `appsettings.Development.json` and the tests). EspHome never falls back: without its credentials, startup stops. Device switches always go through the device link |
+| `Kvm:InMemory:Simulate` | `false` | With `Kvm:Driver=InMemory`: each switch acts like a KC-KVM842 (sources on inputs 1 to 3, none on 4, a monitor on the output, the controller's serial log, 1.2 s per press), for demos and UI review |
 | `Kvm:EspHome:Username`, `Kvm:EspHome:Password` | — | The XIAOs' web server Basic auth, one pair for all and never in the API; user secrets locally, the chart's Secret deployed. Required by `EspHome` |
 | `Devices:LinkHost` | the request's host | The device link's host the Add device page shows (`linkHost`); unset, the host `POST /api/device-setups` came through. Not a secret |
 | `Devices:SetupCodeLifetime` | `00:30:00` | How long a setup code lives |
@@ -97,6 +101,9 @@ requests and the create retries (`Idempotency-Key`) are never persisted: after a
 `connection` reads each switch's `Address` as an ESPHome connection (`SwitchSnapshots`). The devices persist the
 same way (`devices.json`: each device's switch, the SHA-256 of its credential, its last firmware, and `RevokedAt`
 for a revoked one, kept as a tombstone); device setups are memory only, so a restart ends every open one.
+Machines and profiles persist the same way (`machines.json`, `profiles.json`), written only by their
+`TargetSetCatalog` so names stay unique whatever the case; `SwitchReferences` drops a removed switch from them,
+and the inputs a switch no longer has, at startup too. A switch's log is memory only.
 
 **Observed state and live events.** `SwitchMonitor` follows each switch's driver event stream (its current
 state first, then each change) into an in-memory observation store: a switch is `unavailable` while the
@@ -106,10 +113,23 @@ changes (unavailable meanwhile), and stops when one is removed. It is the one pl
 5 s, doubled for each further attempt that brings nothing, up to 30 s. `GET /api/switches` and the 503 check
 read that store; nothing reads a XIAO on a request. Handlers never publish events: `ChangeEventRegistration`
 maps the switch, observation and request stores' changes to `switch.state`, `switch.removed` and
-`switch-request`, and `ChangeBroadcaster` fans them out to `GET /api/events` (ids `<epoch>-<seq>`, no replay,
+`switch-request`, the machine and profile stores' to `machine.changed`/`machine.removed` and
+`profile.changed`/`profile.removed`, and each new log line to `switch.log`, and `ChangeBroadcaster` fans them out to `GET /api/events` (ids `<epoch>-<seq>`, no replay,
 `resync` for a `Last-Event-ID` it can't vouch for, a client 256 events behind disconnected). Removing a switch
 fails its waiting and pressing requests (`switch-removed`) before its `switch.removed`. Startup order: the
-registration, then the monitor.
+registration, then the monitor, then `SwitchReferences`.
+
+**The switch log and signals.** The monitor keeps each switch's log lines in `SwitchLogs` (the last 500 per
+switch, this run only, ids `<epoch>-<seq>`): a numbered line a XIAO sends again (on every connect, or its replay
+button) is no new line. Each new serial line that isn't a replay goes through `SignalParser`, which reads the
+GSV6705's log: `PortN` is input 4 − N and `Port4` the output. An input is `none` after `PlugRxReset` or
+`PortN Power Down`, `detected` after `PlugRxDetect`/`PlugRxPlugged` (or `RxFreerun` while receiving), and
+`receiving` after `PlugRxInputLock`, `PlugRxStable` or `RxReceiving`. The output is `none` after `PlugTxReset`,
+`connected` after `PlugTxVideoUnlocked` (or `PlugTxHpdAntiDither`, `PlugTxEnableTxCore`, `PlugTxEdid`,
+`PlugTxEdidManage` from none), and `transmitting` after `PlugTxTransmitVideo` or `PlugTxStable`. Other lines
+(`RxDetect`, which every port logs at boot, `Lock h1-1,v0-1`, `Routing Change Port0=>TxA`) change nothing. No
+unplug event has been captured yet. The signals are unknown after a connect and while a switch is off or
+starting; they are observed, never stored, and shown as `inputs[].source` and `output`.
 
 **The ESPHome driver.** One `GET /events` per switch on its XIAO's web server at the switch's `address`
 (`web_server` version 3, `System.Net.ServerSentEvents`), with Basic auth from `Kvm:EspHome`. The "Active
@@ -117,7 +137,7 @@ input" text sensor (`common/kvm-jp1-state.yaml`: `starting`, `off`, `1` to `4`) 
 without it (firmware that doesn't read JP1 yet, e.g. the switch package alone) reports none, so its switch
 reads `unknown`. Give such a switch `readsState: false`: its requests are done once the XIAO took the press.
 With `readsState: true` and no state yet, a request answers 503 `xiao-unreachable`. Log lines tagged `kvm` and
-the "KVM log" serial chunks become `KvmLogLine`s, which the monitor ignores for now. A press is
+the "KVM log" serial chunks become `KvmLogLine`s, which the monitor keeps and reads (above). A press is
 `POST /button/Input%20N/press`. A stream that sends nothing for 30 s (the XIAO pings every 10 s) ends, and the
 switch reads `unavailable` until it reconnects.
 
@@ -160,8 +180,15 @@ Nothing generated is committed. There is no C# client: the API tests talk raw HT
 | GET | `/api/device-setups/{id}` | Yes | A setup, never its code |
 | POST | `/api/device-setups/{id}/confirm` | Yes | The code the device shows (`{ "code": "123456" }`): 200 `ready`, or 400/404/409 |
 | DELETE | `/api/device-setups/{id}` | Yes | Cancel an open setup: 204, or 404 |
+| GET | `/api/switches/{id}/log` | Yes | The switch's last 500 log lines, or those `?after=` a line id; `complete: false` when some were missed |
 | GET | `/api/switch-requests/{requestId}` | Yes | A request's status, for a few minutes after its last change |
-| GET | `/api/events` | Yes | Server-sent events: `hello`, `switch.state`, `switch.removed`, `switch-request`, `device-setup`, `resync`, `heartbeat` |
+| GET, POST | `/api/machines` | Yes | The machines by name; add one (`Idempotency-Key`): 201, or 400/404/409 |
+| GET, PUT, DELETE | `/api/machines/{id}` | Yes | One machine; replace it (400/404/409); remove it (204, or 404) |
+| POST | `/api/machines/{id}/requests` | Yes | "Switch all here": 202 with a request per switch, or 400/404/503 with none asked |
+| GET, POST | `/api/profiles` | Yes | The profiles by name; add one (`Idempotency-Key`): 201, or 400/404/409 |
+| GET, PUT, DELETE | `/api/profiles/{id}` | Yes | One profile; replace it (400/404/409); remove it (204, or 404) |
+| POST | `/api/profiles/{id}/requests` | Yes | Apply it: 202 with a request per switch, or 400/404/503 with none asked |
+| GET | `/api/events` | Yes | Server-sent events: `hello`, `switch.state`, `switch.removed`, `switch-request`, `switch.log`, `machine.changed`, `machine.removed`, `profile.changed`, `profile.removed`, `device-setup`, `resync`, `heartbeat` |
 | GET | `/device/link` | Device or setup code | The device link's WebSocket (not a contract operation; `docs/STANDARDS.md`) |
 | GET | `/openapi/v1.json` | No | The OpenAPI document |
 
