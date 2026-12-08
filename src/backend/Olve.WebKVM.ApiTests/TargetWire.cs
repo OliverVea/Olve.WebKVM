@@ -1,6 +1,6 @@
 namespace Olve.WebKVM.ApiTests;
 
-// The wire shapes of machines, profiles, input status and the switch log, as the tests read them.
+// The wire shapes of machines, presets, input status and the switch log, as the tests read them.
 public sealed record SwitchTargetBody(Guid SwitchId, int Input);
 
 public sealed record TargetSetBody(Guid Id, string Name, IReadOnlyList<SwitchTargetBody> Inputs);
@@ -18,7 +18,7 @@ public sealed record SwitchLogLineBody(string Id, string Source, string Text, Da
 public sealed record SwitchLogBody(IReadOnlyList<SwitchLogLineBody> Lines, bool Complete);
 
 /// <summary>
-/// A machine or profile a test created (<c>kind</c> is <c>machines</c> or <c>profiles</c>), deleted again when disposed.
+/// A machine or preset a test created (<c>kind</c> is <c>machines</c> or <c>presets</c>), deleted again when disposed.
 /// Its name starts with <see cref="ApiTarget.TestSwitchKeyPrefix"/>.
 /// </summary>
 public sealed class TestTargetSet(HttpClient client, string kind, TargetSetBody created) : IAsyncDisposable

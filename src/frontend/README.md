@@ -3,8 +3,8 @@
 WebKVM's control panel: a no-framework, **vanilla Web Components** app in **TypeScript**, consuming the
 backend through a client generated from the contract (DESIGN §2). The panel shows the switches (an input
 button each: the active one pressed, the one being switched to pulsing, one with no source dashed), the
-machines ("Switch all here"), the profiles (Apply, "New profile from current inputs") and one switch's live
-serial log. Settings adds, changes and removes switches, machines and profiles; Add device sets up a XIAO
+machines ("Switch all here"), the presets (Apply, "New preset from current inputs") and one switch's live
+serial log. Settings adds, changes and removes switches, machines and presets; Add device sets up a XIAO
 running WebKVM's firmware. Light and dark follow the system.
 
 ## Stance (why it looks like this)
@@ -40,9 +40,9 @@ src/frontend/
 │  └─ ui/
 │     ├─ kvm-app.ts           <kvm-app> the page and its routes (#/, #/settings, #/add-device); <auth-bar>
 │     ├─ switch-list.ts       <switch-list> a card per switch
-│     ├─ target-list.ts       <target-list kind="machines|profiles">
+│     ├─ target-list.ts       <target-list kind="machines|presets">
 │     ├─ log-panel.ts         <log-panel> one switch's serial log
-│     ├─ settings-view.ts     <settings-view> switches, machines and profiles: add, change, remove
+│     ├─ settings-view.ts     <settings-view> switches, machines and presets: add, change, remove
 │     ├─ add-device.ts        <add-device> the setup code, the steps, the 6-digit confirmation
 │     ├─ live-element.ts      LiveElement: a BaseElement that re-renders when the store changed its markup
 │     ├─ context.ts, elements.ts, styles.ts   the app context, the element definitions, shared CSS

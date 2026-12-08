@@ -4,7 +4,7 @@ using Olve.WebKVM.Requests;
 
 namespace Olve.WebKVM.Targets;
 
-/// <summary>A named set of switch inputs, at most one per switch: a machine or a profile.</summary>
+/// <summary>A named set of switch inputs, at most one per switch: a machine or a preset.</summary>
 public interface ITargetSet<T> : IHasId<Id<T>>
     where T : ITargetSet<T>
 {

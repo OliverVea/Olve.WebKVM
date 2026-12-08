@@ -4,7 +4,7 @@ using Olve.Utilities.Ids;
 using Olve.Utilities.Stores;
 using Olve.WebKVM.Drivers;
 using Olve.WebKVM.Machines;
-using Olve.WebKVM.Profiles;
+using Olve.WebKVM.Presets;
 using Olve.WebKVM.Requests;
 using Olve.WebKVM.Switches;
 using Olve.WebKVM.Targets;
@@ -18,15 +18,15 @@ public sealed class TargetSetCatalogTests
 
     private readonly EntityStore<KvmSwitch> _switches = new([Desk, Usb]);
     private readonly EntityStore<Machine> _machines = new([]);
-    private readonly EntityStore<Profile> _profiles = new([]);
+    private readonly EntityStore<Preset> _presets = new([]);
     private readonly TargetSetCatalog<Machine> _catalog;
-    private readonly TargetSetCatalog<Profile> _profileCatalog;
+    private readonly TargetSetCatalog<Preset> _presetCatalog;
     private readonly SwitchLogs _logs = TestSwitches.Logs(new FakeTimeProvider());
 
     public TargetSetCatalogTests()
     {
         _catalog = new(_machines, _switches, "machine");
-        _profileCatalog = new(_profiles, _switches, "profile");
+        _presetCatalog = new(_presets, _switches, "preset");
     }
 
     private static Machine Machine(string name, params SwitchTarget[] inputs) => new(Id.New<Machine>(), name, inputs);
@@ -38,7 +38,7 @@ public sealed class TargetSetCatalogTests
     }
 
     private Task StartReferences() =>
-        new SwitchReferences(_switches, _catalog, _profileCatalog, _logs).OnStartupAsync(CancellationToken.None);
+        new SwitchReferences(_switches, _catalog, _presetCatalog, _logs).OnStartupAsync(CancellationToken.None);
 
     [Test]
     public async Task Add_ANameTakenWhateverTheCase_IsNameTaken()
@@ -95,17 +95,17 @@ public sealed class TargetSetCatalogTests
     }
 
     [Test]
-    public async Task SwitchRemoved_IsDroppedFromMachinesAndProfiles_AndItsLogForgotten()
+    public async Task SwitchRemoved_IsDroppedFromMachinesAndPresets_AndItsLogForgotten()
     {
         await StartReferences();
         _ = _catalog.Add(Machine("Laptop", new SwitchTarget(Desk.Id, 2), new SwitchTarget(Usb.Id, 2)));
-        _ = _profileCatalog.Add(new Profile(Id.New<Profile>(), "Work", [new SwitchTarget(Usb.Id, 1)]));
+        _ = _presetCatalog.Add(new Preset(Id.New<Preset>(), "Work", [new SwitchTarget(Usb.Id, 1)]));
         _ = _logs.Append(Usb.Id, new KvmLogLine(KvmLogSource.Xiao, "Pressed input 1"));
 
         _ = _switches.Delete(Usb.Id);
 
         await Assert.That(_machines.List().Single().Inputs).IsEquivalentTo([new SwitchTarget(Desk.Id, 2)]);
-        await Assert.That(_profiles.List().Single().Inputs.Count).IsEqualTo(0);
+        await Assert.That(_presets.List().Single().Inputs.Count).IsEqualTo(0);
         await Assert.That(_logs.Read(Usb.Id, null).Lines.Count).IsEqualTo(0);
     }
 

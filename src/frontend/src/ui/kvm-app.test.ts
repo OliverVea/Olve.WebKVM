@@ -24,7 +24,7 @@ describe("<kvm-app>", () => {
     expect([...root.querySelectorAll("section > h2")].map((h) => h.textContent)).toEqual([
       "Switches",
       "Machines",
-      "Profiles",
+      "Presets",
       "Serial log",
     ]);
 

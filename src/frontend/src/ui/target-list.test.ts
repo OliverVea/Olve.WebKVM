@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api-client.js";
 import { settle, testSwitch } from "../kvm/fake-api.js";
-import type { ProfileSettings } from "../kvm/types.js";
+import type { PresetSettings } from "../kvm/types.js";
 import { fakeApp, fill, mount } from "./fake-app.js";
 
 const desk = testSwitch("s1", "desk-kvm", { name: "Desk KVM", activeInput: 1 });
@@ -39,33 +39,33 @@ describe('<target-list kind="machines">', () => {
   });
 });
 
-describe('<target-list kind="profiles">', () => {
-  it("applies a profile", async () => {
-    const requestProfile = vi.fn(async () => ({ requests: [] }));
-    const { store } = fakeApp({ requestProfile });
+describe('<target-list kind="presets">', () => {
+  it("applies a preset", async () => {
+    const requestPreset = vi.fn(async () => ({ requests: [] }));
+    const { store } = fakeApp({ requestPreset });
     store.putSwitch(desk);
-    store.putProfile({ id: "p1", name: "Work", inputs: [{ switchId: "s1", input: 1 }] });
-    const { root } = await mount("target-list", { kind: "profiles" });
+    store.putPreset({ id: "p1", name: "Work", inputs: [{ switchId: "s1", input: 1 }] });
+    const { root } = await mount("target-list", { kind: "presets" });
 
     root.querySelector<HTMLButtonElement>(".apply[data-id]")?.click();
     await settle();
 
-    expect(requestProfile).toHaveBeenCalledWith("p1");
+    expect(requestPreset).toHaveBeenCalledWith("p1");
   });
 
-  it("saves the current inputs as a new profile under the name typed", async () => {
-    const createProfile = vi.fn(async (body: ProfileSettings) => ({ id: "p9", ...body }));
-    const { store } = fakeApp({ createProfile });
+  it("saves the current inputs as a new preset under the name typed", async () => {
+    const createPreset = vi.fn(async (body: PresetSettings) => ({ id: "p9", ...body }));
+    const { store } = fakeApp({ createPreset });
     store.putSwitch(desk);
     store.putSwitch(usb);
-    const { root } = await mount("target-list", { kind: "profiles" });
+    const { root } = await mount("target-list", { kind: "presets" });
 
     root.querySelector<HTMLButtonElement>("[data-new]")?.click();
     fill(root.querySelector<HTMLInputElement>("[data-name] input")!, "Evening");
     root.querySelector<HTMLFormElement>("[data-name]")?.requestSubmit();
     await settle();
 
-    expect(createProfile).toHaveBeenCalledWith(
+    expect(createPreset).toHaveBeenCalledWith(
       {
         name: "Evening",
         inputs: [
@@ -81,18 +81,18 @@ describe('<target-list kind="profiles">', () => {
 
   it("says a name is taken, and sends the retry as a new request", async () => {
     const taken = {
-      message: "Another profile has the name 'Work'.",
+      message: "Another preset has the name 'Work'.",
       tags: [],
       severity: 0,
       isRetryable: false,
       source: null,
       exceptionSummary: null,
     };
-    const createProfile = vi.fn((_body: ProfileSettings, _key: string) =>
+    const createPreset = vi.fn((_body: PresetSettings, _key: string) =>
       Promise.reject(new ApiError(409, [taken])),
     );
-    fakeApp({ createProfile });
-    const { root } = await mount("target-list", { kind: "profiles" });
+    fakeApp({ createPreset });
+    const { root } = await mount("target-list", { kind: "presets" });
 
     root.querySelector<HTMLButtonElement>("[data-new]")?.click();
     fill(root.querySelector<HTMLInputElement>("[data-name] input")!, "Work");
@@ -102,9 +102,9 @@ describe('<target-list kind="profiles">', () => {
     await settle();
 
     expect(root.querySelector("[data-name] ~ .note")?.textContent).toBe(
-      "Another profile has the name 'Work'.",
+      "Another preset has the name 'Work'.",
     );
-    const [first, second] = createProfile.mock.calls.map(([, key]) => key);
+    const [first, second] = createPreset.mock.calls.map(([, key]) => key);
     expect(first).not.toBe(second);
   });
 });

@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 using Olve.Utilities.Ids;
 using Olve.WebKVM.Devices;
 using Olve.WebKVM.Machines;
-using Olve.WebKVM.Profiles;
+using Olve.WebKVM.Presets;
 using Olve.WebKVM.Switches;
 
 namespace Olve.WebKVM;
@@ -19,7 +19,7 @@ namespace Olve.WebKVM;
 [JsonSerializable(typeof(Machine))]
 [JsonSerializable(typeof(IReadOnlyList<Machine>))]
 [JsonSerializable(typeof(Id<Machine>))]
-[JsonSerializable(typeof(Profile))]
-[JsonSerializable(typeof(IReadOnlyList<Profile>))]
-[JsonSerializable(typeof(Id<Profile>))]
+[JsonSerializable(typeof(Preset))]
+[JsonSerializable(typeof(IReadOnlyList<Preset>))]
+[JsonSerializable(typeof(Id<Preset>))]
 internal partial class AppJsonContext : JsonSerializerContext;

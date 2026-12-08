@@ -7,7 +7,7 @@ using Olve.Utilities.Stores;
 using Olve.WebKVM.Devices;
 using Olve.WebKVM.Drivers;
 using Olve.WebKVM.Machines;
-using Olve.WebKVM.Profiles;
+using Olve.WebKVM.Presets;
 using Olve.WebKVM.Requests;
 using Olve.WebKVM.Streaming;
 using Olve.WebKVM.Switches;
@@ -25,7 +25,7 @@ public sealed class ChangeEventRegistrationTests : IDisposable
     private readonly EntityStore<Device> _devices = new([]);
     private readonly EntityStore<DeviceSetup> _setups = new([]);
     private readonly EntityStore<Machine> _machines = new([]);
-    private readonly EntityStore<Profile> _profiles = new([]);
+    private readonly EntityStore<Preset> _presets = new([]);
     private readonly ChangeBroadcaster _broadcaster = new(new FakeTimeProvider(), NullLogger<ChangeBroadcaster>.Instance);
     private readonly SwitchLogs _logs;
     private readonly ChangeSubscription _subscription;
@@ -37,7 +37,7 @@ public sealed class ChangeEventRegistrationTests : IDisposable
     {
         var readings = new SwitchService(_switches, _observations, TestDevices.Views(_devices));
         _logs = new SwitchLogs(_broadcaster, _time);
-        _ = new ChangeEventRegistration(_switches, _observations, _requests, _devices, _setups, readings, _broadcaster, _machines, _profiles, _logs)
+        _ = new ChangeEventRegistration(_switches, _observations, _requests, _devices, _setups, readings, _broadcaster, _machines, _presets, _logs)
             .OnStartupAsync(CancellationToken.None);
         _subscription = _broadcaster.Subscribe(null);
     }
@@ -228,16 +228,16 @@ public sealed class ChangeEventRegistrationTests : IDisposable
     }
 
     [Test]
-    public async Task ProfileChanges_PublishProfileEvents()
+    public async Task PresetChanges_PublishPresetEvents()
     {
-        var profile = new Profile(Id.New<Profile>(), "Work", [new SwitchTarget(Kvm.Id, 1)]);
+        var preset = new Preset(Id.New<Preset>(), "Work", [new SwitchTarget(Kvm.Id, 1)]);
 
-        _profiles.Set(profile);
-        _ = _profiles.Delete(profile.Id);
+        _presets.Set(preset);
+        _ = _presets.Delete(preset.Id);
 
         var events = Drain();
-        await Assert.That(Json(events[0])).StartsWith("""{"type":"profile.changed",""");
-        await Assert.That(((Contract.ProfileRemovedEvent)events[1]).Name).IsEqualTo("Work");
+        await Assert.That(Json(events[0])).StartsWith("""{"type":"preset.changed",""");
+        await Assert.That(((Contract.PresetRemovedEvent)events[1]).Name).IsEqualTo("Work");
     }
 
     [Test]

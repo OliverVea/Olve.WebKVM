@@ -18,7 +18,7 @@ public abstract record SwitchBatchOutcome
 }
 
 /// <summary>
-/// Asks several switches to change input at once, all or none: a machine's "Switch all here" and a profile's apply.
+/// Asks several switches to change input at once, all or none: a machine's "Switch all here" and a preset's apply.
 /// Every switch is checked first (<see cref="SwitchRequestChecks"/>); only when every one can take it is a request
 /// accepted per switch, each pressed by its switch's own queue, so the switches press in parallel.
 /// </summary>

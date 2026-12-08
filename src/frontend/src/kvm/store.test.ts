@@ -21,7 +21,7 @@ function held<T>() {
 }
 
 describe("KvmStore snapshot", () => {
-  it("loads switches, machines and profiles on the first hello, not on a later one", async () => {
+  it("loads switches, machines and presets on the first hello, not on a later one", async () => {
     const listSwitches = vi.fn(async () => [desk, usb]);
     const store = new KvmStore(
       fakeApi({
@@ -181,23 +181,23 @@ describe("KvmStore requests", () => {
     expect(store.pendingInput("s2")).toBeNull();
   });
 
-  it("saves the inputs the switches show as a profile", async () => {
-    const createProfile = vi.fn(async (body: { name: string }) => ({
+  it("saves the inputs the switches show as a preset", async () => {
+    const createPreset = vi.fn(async (body: { name: string }) => ({
       id: "p1",
       inputs: [],
       ...body,
     }));
-    const store = new KvmStore(fakeApi({ createProfile }));
+    const store = new KvmStore(fakeApi({ createPreset }));
     store.putSwitch({ ...desk, activeInput: 3 });
     store.putSwitch({ ...usb, state: "unavailable" });
 
-    await store.saveCurrentAsProfile("Evening", "key-1");
+    await store.saveCurrentAsPreset("Evening", "key-1");
 
-    expect(createProfile).toHaveBeenCalledWith(
+    expect(createPreset).toHaveBeenCalledWith(
       { name: "Evening", inputs: [{ switchId: "s1", input: 3 }] },
       "key-1",
     );
-    expect(store.profiles.get("p1")?.name).toBe("Evening");
+    expect(store.presets.get("p1")?.name).toBe("Evening");
   });
 });
 

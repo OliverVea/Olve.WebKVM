@@ -52,7 +52,7 @@ export class AuthBar extends LiveElement {
 }
 
 /**
- * `<kvm-app>` — the page: the header, then the panel (switches; machines, profiles and the serial log), Settings or
+ * `<kvm-app>` — the page: the header, then the panel (switches; machines, presets and the serial log), Settings or
  * Add device, by the URL's hash. It renders on a route change only; the components inside follow the store.
  */
 export class KvmApp extends BaseElement {
@@ -115,7 +115,7 @@ export class KvmApp extends BaseElement {
       <section><h2>Switches</h2><switch-list></switch-list></section>
       <section>
         <h2>Machines</h2><target-list kind="machines" class="gap"></target-list>
-        <h2>Profiles</h2><target-list kind="profiles"></target-list>
+        <h2>Presets</h2><target-list kind="presets"></target-list>
         <h2 class="later">Serial log</h2><log-panel></log-panel>
       </section>
     </div>`;

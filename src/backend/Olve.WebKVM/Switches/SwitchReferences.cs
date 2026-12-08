@@ -1,21 +1,21 @@
 using Olve.Utilities.AsyncOnStartup;
 using Olve.Utilities.Stores;
 using Olve.WebKVM.Machines;
-using Olve.WebKVM.Profiles;
+using Olve.WebKVM.Presets;
 using Olve.WebKVM.Requests;
 using Olve.WebKVM.Targets;
 
 namespace Olve.WebKVM.Switches;
 
 /// <summary>
-/// Keeps machines and profiles to the switches there are: a removed switch is dropped from them and its log forgotten,
+/// Keeps machines and presets to the switches there are: a removed switch is dropped from them and its log forgotten,
 /// and a switch with fewer inputs loses the inputs it no longer has. At startup it drops what a snapshot still holds of
 /// switches that are gone.
 /// </summary>
 public sealed class SwitchReferences(
     EntityStore<KvmSwitch> switches,
     TargetSetCatalog<Machine> machines,
-    TargetSetCatalog<Profile> profiles,
+    TargetSetCatalog<Preset> presets,
     SwitchLogs logs) : IAsyncOnStartup
 {
     /// <summary>
@@ -45,6 +45,6 @@ public sealed class SwitchReferences(
     private void Drop(Func<SwitchTarget, bool> dropped)
     {
         machines.Drop(dropped);
-        profiles.Drop(dropped);
+        presets.Drop(dropped);
     }
 }

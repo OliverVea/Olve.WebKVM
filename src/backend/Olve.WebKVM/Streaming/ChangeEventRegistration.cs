@@ -3,7 +3,7 @@ using Olve.Utilities.Ids;
 using Olve.Utilities.Stores;
 using Olve.WebKVM.Devices;
 using Olve.WebKVM.Machines;
-using Olve.WebKVM.Profiles;
+using Olve.WebKVM.Presets;
 using Olve.WebKVM.Requests;
 using Olve.WebKVM.Switches;
 using Olve.WebKVM.Targets;
@@ -15,8 +15,8 @@ namespace Olve.WebKVM.Streaming;
 /// added or changed, or its observation added or changed, becomes <c>switch.state</c> with the full switch; a switch
 /// removed becomes <c>switch.removed</c>; a request added or changed becomes <c>switch-request</c> with the full
 /// request. A device changed (its firmware, or revoked) becomes <c>switch.state</c> for its switch; a device setup
-/// added or changed becomes <c>device-setup</c>. A machine or profile added or changed becomes <c>machine.changed</c>
-/// or <c>profile.changed</c>, removed <c>machine.removed</c> or <c>profile.removed</c>; a new line in a switch's log
+/// added or changed becomes <c>device-setup</c>. A machine or preset added or changed becomes <c>machine.changed</c>
+/// or <c>preset.changed</c>, removed <c>machine.removed</c> or <c>preset.removed</c>; a new line in a switch's log
 /// becomes <c>switch.log</c>. Payloads come from the change itself, a changed switch with what was last observed of it
 /// (unavailable once its connection or <c>readsState</c> changed), so events go out in the order the stores changed.
 /// Other deletions (a request or setup past its retention, a removed switch's observation) are not events.
@@ -30,7 +30,7 @@ public sealed class ChangeEventRegistration(
     SwitchService readings,
     ChangeBroadcaster broadcaster,
     EntityStore<Machine> machines,
-    EntityStore<Profile> profiles,
+    EntityStore<Preset> presets,
     SwitchLogs logs) : IAsyncOnStartup
 {
     /// <summary>Before the monitor (2) follows a switch and writes its first observation.</summary>
@@ -51,9 +51,9 @@ public sealed class ChangeEventRegistration(
         machines.OnAdded.Subscribe(e => broadcaster.Publish(e.Entity.ToEvent()));
         machines.OnUpdated.Subscribe(e => broadcaster.Publish(e.After.ToEvent()));
         machines.OnDeleted.Subscribe(e => broadcaster.Publish(new Contract.MachineRemovedEvent { Id = e.Entity.Id, Name = e.Entity.Name }));
-        profiles.OnAdded.Subscribe(e => broadcaster.Publish(e.Entity.ToEvent()));
-        profiles.OnUpdated.Subscribe(e => broadcaster.Publish(e.After.ToEvent()));
-        profiles.OnDeleted.Subscribe(e => broadcaster.Publish(new Contract.ProfileRemovedEvent { Id = e.Entity.Id, Name = e.Entity.Name }));
+        presets.OnAdded.Subscribe(e => broadcaster.Publish(e.Entity.ToEvent()));
+        presets.OnUpdated.Subscribe(e => broadcaster.Publish(e.After.ToEvent()));
+        presets.OnDeleted.Subscribe(e => broadcaster.Publish(new Contract.PresetRemovedEvent { Id = e.Entity.Id, Name = e.Entity.Name }));
         logs.OnAppended((switchId, entry) => broadcaster.Publish(new Contract.SwitchLogEvent { SwitchId = switchId, Lines = [entry.ToContract()] }));
         return Task.CompletedTask;
     }
@@ -110,12 +110,12 @@ internal static class LiveEvents
         Inputs = machine.Inputs.ToContract(),
     };
 
-    /// <summary>The profile as <c>GET /api/profiles/{id}</c> answers it.</summary>
-    public static Contract.ProfileChangedEvent ToEvent(this Profile profile) => new()
+    /// <summary>The preset as <c>GET /api/presets/{id}</c> answers it.</summary>
+    public static Contract.PresetChangedEvent ToEvent(this Preset preset) => new()
     {
-        Id = profile.Id,
-        Name = profile.Name,
-        Inputs = profile.Inputs.ToContract(),
+        Id = preset.Id,
+        Name = preset.Name,
+        Inputs = preset.Inputs.ToContract(),
     };
 
     /// <summary>The request as <c>GET /api/switch-requests/{requestId}</c> answers it.</summary>

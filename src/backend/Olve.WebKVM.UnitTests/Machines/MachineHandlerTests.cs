@@ -3,7 +3,7 @@ using Olve.Utilities.Ids;
 using Olve.Utilities.Stores;
 using Olve.WebKVM.Drivers;
 using Olve.WebKVM.Machines;
-using Olve.WebKVM.Profiles;
+using Olve.WebKVM.Presets;
 using Olve.WebKVM.Requests;
 using Olve.WebKVM.Switches;
 using Olve.WebKVM.Targets;
@@ -22,7 +22,7 @@ public sealed class MachineHandlerTests : IDisposable
     private readonly SwitchRequestQueue _queue;
     private readonly SwitchRequestBatch _batch;
     private readonly TargetSetCatalog<Machine> _machines;
-    private readonly TargetSetCatalog<Profile> _profiles;
+    private readonly TargetSetCatalog<Preset> _presets;
     private readonly MachineCreateReplays _replays;
 
     public MachineHandlerTests()
@@ -34,7 +34,7 @@ public sealed class MachineHandlerTests : IDisposable
             new SwitchRequestChecks(new SwitchReconnects(), _time),
             _queue);
         _machines = new(new EntityStore<Machine>([]), _switches, "machine");
-        _profiles = new(new EntityStore<Profile>([]), _switches, "profile");
+        _presets = new(new EntityStore<Preset>([]), _switches, "preset");
         _replays = new(_time);
     }
 
@@ -139,15 +139,15 @@ public sealed class MachineHandlerTests : IDisposable
     }
 
     [Test]
-    public async Task ApplyProfile_WithNoSwitchLeft_Is400()
+    public async Task ApplyPreset_WithNoSwitchLeft_Is400()
     {
-        var created = (Contract.ProfilesCreateResponse.Created)await new CreateProfileHandler(_profiles, new ProfileCreateReplays(_time)).HandleAsync(
-            new Contract.ProfilesCreateRequest(null, new Contract.ProfileSettings { Name = "Work", Inputs = [new() { SwitchId = Usb.Id, Input = 1 }] }),
+        var created = (Contract.PresetsCreateResponse.Created)await new CreatePresetHandler(_presets, new PresetCreateReplays(_time)).HandleAsync(
+            new Contract.PresetsCreateRequest(null, new Contract.PresetSettings { Name = "Work", Inputs = [new() { SwitchId = Usb.Id, Input = 1 }] }),
             CancellationToken.None);
-        _profiles.Drop(t => t.SwitchId == Usb.Id);
+        _presets.Drop(t => t.SwitchId == Usb.Id);
 
-        var applied = await new RequestProfileHandler(_profiles, _batch).HandleAsync(new(created.Body.Id), CancellationToken.None);
+        var applied = await new RequestPresetHandler(_presets, _batch).HandleAsync(new(created.Body.Id), CancellationToken.None);
 
-        await Assert.That(applied).IsTypeOf<Contract.ProfilesRequestResponse.BadRequest>();
+        await Assert.That(applied).IsTypeOf<Contract.PresetsRequestResponse.BadRequest>();
     }
 }
