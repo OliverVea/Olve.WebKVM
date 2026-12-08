@@ -178,6 +178,8 @@ export async function run(
       stderr: io.stderr,
       api,
       apiUrl,
+      token,
+      tokenSource: resolved.source,
       profile,
       configPath: path,
       env: io.env,
