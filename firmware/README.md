@@ -110,8 +110,8 @@ cd firmware/protocol && cargo test
 
 ## Size
 
-- **The release image is 1,281,376 bytes,** 69.8% of one 1.75 MiB app slot (`0x1C0000` = 1,835,008 bytes), with
-  553,632 bytes to spare. The figure is for 2026-12-08.
+- **The release image is 1,281,392 bytes,** 69.8% of one 1.75 MiB app slot (`0x1C0000` = 1,835,008 bytes), with
+  553,616 bytes to spare. The figure is for 2026-12-08.
 - **The build doesn't check the size,** so check it after a change.
 - **Three things keep the image small:**
   - typify's pattern checks run in `protocol/src/pattern.rs`, not the `regress` engine (about 150 KB).

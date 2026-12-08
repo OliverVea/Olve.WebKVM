@@ -3,17 +3,22 @@
 //! The driver keeps nothing in flash (the firmware's own NVS namespace holds the network), and reconnects are this
 //! module's job: [`Wifi::tick`] retries every 5 s while the station has a network and no link.
 
+use std::net::Ipv4Addr;
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering};
 
 use esp_idf_svc::eventloop::{EspSubscription, EspSystemEventLoop, System};
 use esp_idf_svc::hal::modem::Modem;
-use esp_idf_svc::netif::IpEvent;
-use esp_idf_svc::wifi::{AccessPointConfiguration, AuthMethod, ClientConfiguration, Configuration, EspWifi, WifiEvent};
+use esp_idf_svc::ipv4::{self, Mask, RouterConfiguration, Subnet};
+use esp_idf_svc::netif::{EspNetif, IpEvent, NetifConfiguration, NetifStack};
+use esp_idf_svc::wifi::{
+    AccessPointConfiguration, AuthMethod, ClientConfiguration, Configuration, EspWifi, WifiDriver, WifiEvent,
+};
 
 use crate::sys;
 
 pub const SETUP_PASSWORD: &str = "webkvm-setup";
-pub const SETUP_ADDRESS: &str = "192.168.4.1";
+/// The device on the setup network: its address, its DHCP server's gateway and the DNS it hands out.
+pub const SETUP_IP: Ipv4Addr = Ipv4Addr::new(192, 168, 4, 1);
 const RETRY_MS: u32 = 5_000;
 
 static UP: AtomicBool = AtomicBool::new(false);
@@ -58,7 +63,18 @@ pub struct Wifi {
 
 impl Wifi {
     pub fn new(modem: Modem<'static>, sysloop: EspSystemEventLoop) -> anyhow::Result<Self> {
-        let wifi = EspWifi::new(modem, sysloop.clone(), None)?;
+        // esp-idf-svc's default router is 192.168.71.1 and hands out Google's DNS, which the captive DNS never sees.
+        let ap = EspNetif::new_with_conf(&NetifConfiguration {
+            ip_configuration: Some(ipv4::Configuration::Router(RouterConfiguration {
+                subnet: Subnet { gateway: SETUP_IP, mask: Mask(24) },
+                dhcp_enabled: true,
+                dns: Some(SETUP_IP),
+                secondary_dns: None,
+            })),
+            ..NetifConfiguration::wifi_default_router()
+        })?;
+        let driver = WifiDriver::new(modem, sysloop.clone(), None)?;
+        let wifi = EspWifi::wrap_all(driver, EspNetif::new(NetifStack::Sta)?, ap)?;
         let wifi_events = sysloop.subscribe::<WifiEvent, _>(|event| {
             if let WifiEvent::StaDisconnected(d) = event {
                 LAST_REASON.store(d.reason(), Ordering::Relaxed);
@@ -132,7 +148,7 @@ impl Wifi {
             ..Default::default()
         });
         self.apply()?;
-        log::info!(target: "setup", "setup network {ssid} is up at {SETUP_ADDRESS}");
+        log::info!(target: "setup", "setup network {ssid} is up at {SETUP_IP}");
         Ok(ssid)
     }
 

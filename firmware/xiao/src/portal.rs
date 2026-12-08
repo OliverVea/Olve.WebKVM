@@ -110,7 +110,8 @@ pub fn start(shared: Arc<Shared>) -> anyhow::Result<Portal> {
 
     // Everything else, including the phones' captive-portal checks, goes to the page.
     server.fn_handler("/*", Method::Get, |req| {
-        req.into_response(302, Some("Found"), &[("Location", "http://192.168.4.1/"), ("Cache-Control", "no-store")])?
+        let page = format!("http://{}/", wifi::SETUP_IP);
+        req.into_response(302, Some("Found"), &[("Location", page.as_str()), ("Cache-Control", "no-store")])?
             .write_all(b"")
     })?;
 
@@ -118,7 +119,7 @@ pub fn start(shared: Arc<Shared>) -> anyhow::Result<Portal> {
     Ok(Portal { _server: server })
 }
 
-/// Answers every A query from the setup network with 192.168.4.1.
+/// Answers every A query from the setup network with the device's address on it.
 fn start_dns() -> anyhow::Result<()> {
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 53))?;
     std::thread::Builder::new().name("dns".into()).stack_size(6 * 1024).spawn(move || {
@@ -128,11 +129,12 @@ fn start_dns() -> anyhow::Result<()> {
                 sys::sleep_ms(100);
                 continue;
             };
-            let on_setup_network = matches!(from.ip(), std::net::IpAddr::V4(ip) if ip.octets()[..3] == [192, 168, 4]);
+            let on_setup_network =
+                matches!(from.ip(), std::net::IpAddr::V4(ip) if ip.octets()[..3] == wifi::SETUP_IP.octets()[..3]);
             if !on_setup_network {
                 continue;
             }
-            if let Some(answer) = captive::answer(&buf[..n], [192, 168, 4, 1]) {
+            if let Some(answer) = captive::answer(&buf[..n], wifi::SETUP_IP.octets()) {
                 let _ = socket.send_to(&answer, from);
             }
         }
