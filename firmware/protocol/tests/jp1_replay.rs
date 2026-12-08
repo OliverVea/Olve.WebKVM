@@ -54,9 +54,9 @@ fn replay(samples: &[Sample]) -> Vec<(u32, Jp1State)> {
     out
 }
 
-/// The times `SW` rose in the trace.
-fn rises(samples: &[Sample]) -> Vec<u32> {
-    samples.windows(2).filter(|w| !w[0].lines.sw && w[1].lines.sw).map(|w| w[1].at).collect()
+/// The times `SW` fell (`falling`) or rose in the trace.
+fn edges(samples: &[Sample], falling: bool) -> Vec<u32> {
+    samples.windows(2).filter(|w| w[0].lines.sw == falling && w[1].lines.sw != falling).map(|w| w[1].at).collect()
 }
 
 use Jp1State::*;
@@ -80,8 +80,10 @@ fn power_on_and_input_walks() {
             On(1),
             On(2),
             On(3),
-            // 00:20:03.355 → 03.454: SW high for one 100 ms sample between two strobes (2, then 3). It never
-            // holds still for 100 ms, so input 2 isn't shown, and 3 stays.
+            // 00:20:02.352 → 03.454: a strobe to 2, SW high for one 100 ms sample, then a strobe back to 3. Each
+            // shows early in its strobe.
+            On(2),
+            On(3),
             On(4),
             On(1),
             On(2),
@@ -102,13 +104,23 @@ fn power_on_and_input_walks() {
     let start = samples[0].at;
     assert!((2_500..2_600).contains(&(changes[0].0 - start)), "off after {} ms", changes[0].0 - start);
 
-    // Every input shows 100 to 400 ms after SW rises: the 100 ms of stability, then the next 250 ms re-check.
-    let rises = rises(&samples);
-    for (at, state) in &changes {
+    // A switch from an input to input 2–4 shows 80 to 100 ms after SW falls: 30 ms to settle, then 50 ms still.
+    // Input 1, and the first input after Starting, show 100 to 400 ms after SW rises: the 100 ms of stability, then
+    // the next 250 ms re-check.
+    let rises = edges(&samples, false);
+    let falls = edges(&samples, true);
+    for (i, (at, state)) in changes.iter().enumerate() {
         if let On(n) = state {
-            let rise = rises.iter().rev().find(|&&r| r <= *at).unwrap();
-            let lag = at - rise;
-            assert!((100..=400).contains(&lag), "input {n} at +{lag} ms");
+            let after_input = i > 0 && matches!(changes[i - 1].1, On(_));
+            if after_input && *n != 1 {
+                let fall = falls.iter().rev().find(|&&f| f <= *at).unwrap();
+                let lag = at - fall;
+                assert!((80..=100).contains(&lag), "input {n} at +{lag} ms after the fall");
+            } else {
+                let rise = rises.iter().rev().find(|&&r| r <= *at).unwrap();
+                let lag = at - rise;
+                assert!((100..=400).contains(&lag), "input {n} at +{lag} ms after the rise");
+            }
         }
     }
 }

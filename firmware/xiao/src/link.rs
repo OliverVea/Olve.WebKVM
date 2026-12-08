@@ -267,7 +267,7 @@ impl Link {
                 out.push(session.serial(&self.shared.info.boot_id, lines, false));
             }
         }
-        if elapsed(now, socket.last_log) >= LOG_EVERY_MS {
+        if logger::take_kvm_waiting() || elapsed(now, socket.last_log) >= LOG_EVERY_MS {
             socket.last_log = now;
             let lines = logger::take(LOG_LINES);
             if !lines.is_empty() {

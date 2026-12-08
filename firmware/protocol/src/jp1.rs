@@ -5,23 +5,32 @@
 //! - `Starting` after boot or when the KVM comes on, until `JP1` can be trusted: a strobe has completed (`SW` low
 //!   for under 2.5 s, then high), or `SW` has been high with no edge for 3 s;
 //! - `On(n)` once `SW` is high and all three lines have been stable for 100 ms;
+//! - while showing an input, a switch to input 2–4 shows early: once `SW` has fallen and the lines have then held
+//!   still for 80 ms (30 ms settle + [`EARLY_STABLE_MS`]), about 80 ms into the 1.0 s strobe. The bits take the new
+//!   code as `SW` falls (kvm-carrier `docs/headers.md`). The strobe's end confirms it, as above, and corrects it if the
+//!   bits differ then;
+//! - a switch to input 1 shows early only once the switch's serial log has named it too ([`Jp1Decoder::routed`], a
+//!   `Routing Change` line from [`ROUTED_BEFORE_MS`] before the fall on): its code `00` is also what the KVM going off
+//!   reads, and going off prints no such line. Without one it waits for the strobe's end;
 //! - `Off` once `SW` has been low for 2.5 s.
 //!
-//! The ESPHome pieces map one to one:
+//! Besides the early input, the ESPHome pieces map one to one:
 //! - the three GPIO binary sensors run `jp1_update` on every change ([`Jp1Decoder::step`] sees the change);
 //! - the template binary sensor `kvm_off` (`SW` low, `delayed_on: 2500ms`) runs it when it changes;
 //! - the 250 ms interval runs it while the state isn't an input, or within 600 ms of an edge;
 //! - `jp1_update` is a `mode: restart` script: 30 ms to settle, then the lambda ([`Jp1Decoder`]'s `update`), which
 //!   reads the lines as they are then.
 //!
-//! The only difference: the "ours" tag (a press of ours for that input within 5 s) moves to the service, which knows
-//! its presses. The caller samples the lines as often as it likes (the firmware every 10 ms); the timing above is
-//! the same whatever the rate, within one sample.
+//! The "ours" tag (a press of ours for that input within 5 s) moves to the service, which knows its presses. The
+//! caller samples the lines as often as it likes (the firmware every 10 ms); the timing above is the same whatever
+//! the rate, within one sample.
 
 use crate::{elapsed, Millis};
 
 pub const SETTLE_MS: Millis = 30;
 pub const STABLE_MS: Millis = 100;
+pub const EARLY_STABLE_MS: Millis = 50;
+pub const ROUTED_BEFORE_MS: Millis = 500;
 pub const OFF_AFTER_MS: Millis = 2_500;
 pub const STROBE_MAX_MS: Millis = 2_500;
 pub const TRUST_AFTER_MS: Millis = 3_000;
@@ -84,6 +93,8 @@ pub struct Jp1Decoder {
     // The script's pending run, and the interval's next tick.
     update_at: Option<Millis>,
     next_tick: Millis,
+    // The last `Routing Change` line's input, and when it was read.
+    routed: Option<(u8, Millis)>,
 }
 
 impl Jp1Decoder {
@@ -103,6 +114,15 @@ impl Jp1Decoder {
             low_since: None,
             update_at: Some(now.wrapping_add(SETTLE_MS)),
             next_tick: now.wrapping_add(INTERVAL_MS),
+            routed: None,
+        }
+    }
+
+    /// A `Routing Change` line naming `input`, read at `at`; the next step looks at the lines again.
+    pub fn routed(&mut self, at: Millis, input: u8) {
+        self.routed = Some((input, at));
+        if self.update_at.is_none() {
+            self.update_at = Some(at);
         }
     }
 
@@ -138,7 +158,8 @@ impl Jp1Decoder {
 
         while elapsed(now, self.next_tick) < u32::MAX / 2 {
             self.next_tick = self.next_tick.wrapping_add(INTERVAL_MS);
-            if self.shown <= 0 || elapsed(now, self.edge_ms) < RECHECK_AFTER_EDGE_MS {
+            // A pending update reads the lines anyway; restarting it would push back an early input.
+            if self.update_at.is_none() && (self.shown <= 0 || elapsed(now, self.edge_ms) < RECHECK_AFTER_EDGE_MS) {
                 self.run_script(now);
             }
         }
@@ -195,6 +216,7 @@ impl Jp1Decoder {
             return;
         }
         if low {
+            self.early(now, bits);
             return;
         }
         if elapsed(now, self.edge_ms) < STABLE_MS {
@@ -210,6 +232,23 @@ impl Jp1Decoder {
         }
         if bits != self.shown {
             self.shown = bits;
+        }
+    }
+
+    /// The early input during a strobe: shown once the lines have held still for [`EARLY_STABLE_MS`] since the last
+    /// edge, or checked again then.
+    fn early(&mut self, now: Millis, bits: i32) {
+        if self.shown <= 0 || bits == self.shown || !self.fall_seen {
+            return;
+        }
+        let since = self.fall_ms.wrapping_sub(ROUTED_BEFORE_MS);
+        if bits == 1 && !matches!(self.routed, Some((1, at)) if elapsed(at, since) < u32::MAX / 2) {
+            return;
+        }
+        if elapsed(now, self.edge_ms) >= EARLY_STABLE_MS {
+            self.shown = bits;
+        } else {
+            self.update_at = Some(self.edge_ms.wrapping_add(EARLY_STABLE_MS));
         }
     }
 }
@@ -271,11 +310,107 @@ mod tests {
     }
 
     #[test]
-    fn a_switch_never_shows_the_bits_while_sw_is_low() {
+    fn a_switch_shows_its_input_80_ms_into_the_strobe() {
         let c =
             run(0, &[(0, l(true, false, false)), (4_000, l(false, true, true)), (5_000, l(true, true, true))], 8_000);
         assert_eq!(states(&c), vec![On(1), On(4)]);
-        assert!(c[1].0 >= 5_100);
+        assert!((4_080..4_100).contains(&c[1].0), "{c:?}");
+    }
+
+    #[test]
+    fn a_switch_to_input_1_with_no_routing_line_waits_for_the_strobe_to_end() {
+        let c = run(
+            0,
+            &[(0, l(true, true, false)), (4_000, l(false, false, false)), (5_000, l(true, false, false))],
+            8_000,
+        );
+        assert_eq!(states(&c), vec![On(3), On(1)]);
+        assert!(c[1].0 >= 5_100, "{c:?}");
+    }
+
+    /// [`run`], with a `Routing Change` line for `input` read at `at`.
+    fn run_routed(script: &[(Millis, Jp1Lines)], routed: (Millis, u8), until: Millis) -> Vec<(Millis, Jp1State)> {
+        let mut d = Jp1Decoder::new(0);
+        let mut out = Vec::new();
+        let mut lines = script[0].1;
+        let mut t = 0;
+        while t <= until {
+            if let Some(&(_, l)) = script.iter().rev().find(|s| s.0 <= t) {
+                lines = l;
+            }
+            if t == routed.0 {
+                d.routed(t, routed.1);
+            }
+            if let Some(s) = d.step(t, lines) {
+                out.push((t, s));
+            }
+            t += 10;
+        }
+        out
+    }
+
+    #[test]
+    fn a_switch_to_input_1_shows_early_once_the_serial_log_names_it() {
+        // As on kvm-poc: the Routing Change line is read 10 ms after SW falls.
+        let script = [(0, l(true, false, true)), (4_000, l(false, false, false)), (5_020, l(true, false, false))];
+        let c = run_routed(&script, (4_010, 1), 8_000);
+        assert_eq!(states(&c), vec![On(2), On(1)]);
+        assert!((4_080..4_100).contains(&c[1].0), "{c:?}");
+    }
+
+    #[test]
+    fn a_routing_line_for_input_1_alone_shows_nothing() {
+        // 2026-12-08 01:16:01: Port3 (input 1), then Port0, while the bits stayed on 4.
+        let script = [(0, l(true, true, true)), (4_000, l(false, true, true)), (5_020, l(true, true, true))];
+        let c = run_routed(&script, (4_010, 1), 8_000);
+        assert_eq!(states(&c), vec![On(4)]);
+    }
+
+    #[test]
+    fn an_old_routing_line_does_not_make_input_1_early() {
+        let script = [(0, l(true, false, true)), (4_000, l(false, false, false)), (5_020, l(true, false, false))];
+        let c = run_routed(&script, (3_000, 1), 8_000);
+        assert_eq!(states(&c), vec![On(2), On(1)]);
+        assert!(c[1].0 >= 5_100, "{c:?}");
+    }
+
+    #[test]
+    fn bits_that_settle_after_the_fall_show_once_they_hold_still() {
+        // 4 → 2 with GPIO2 a sample behind GPIO1: 3 for 20 ms, then 2.
+        let c = run(
+            0,
+            &[
+                (0, l(true, true, true)),
+                (4_000, l(false, true, false)),
+                (4_020, l(false, false, true)),
+                (5_000, l(true, false, true)),
+            ],
+            8_000,
+        );
+        assert_eq!(states(&c), vec![On(4), On(2)]);
+        assert!((4_100..4_120).contains(&c[1].0), "{c:?}");
+    }
+
+    #[test]
+    fn the_strobe_end_corrects_an_early_input() {
+        let c = run(
+            0,
+            &[
+                (0, l(true, true, false)),
+                (4_000, l(false, true, true)),
+                (4_500, l(false, false, false)),
+                (5_000, l(true, false, false)),
+            ],
+            8_000,
+        );
+        assert_eq!(states(&c), vec![On(3), On(4), On(1)]);
+        assert!(c[2].0 >= 5_100, "{c:?}");
+    }
+
+    #[test]
+    fn the_kvm_going_off_from_input_3_shows_off_and_never_input_1() {
+        let c = run(0, &[(0, l(true, true, false)), (4_000, l(false, false, false))], 10_000);
+        assert_eq!(states(&c), vec![On(3), Off]);
     }
 
     #[test]
@@ -294,7 +429,7 @@ mod tests {
     }
 
     #[test]
-    fn a_short_high_between_strobes_is_not_shown() {
+    fn back_to_back_strobes_show_each_input() {
         let c = run(
             0,
             &[
@@ -306,7 +441,7 @@ mod tests {
             ],
             8_000,
         );
-        assert_eq!(states(&c), vec![On(3)]);
+        assert_eq!(states(&c), vec![On(3), On(2), On(3)]);
     }
 
     #[test]

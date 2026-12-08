@@ -3,7 +3,7 @@
 //! this firmware's own lines at info and up, and other crates' at warn and up, each cut at 240 bytes.
 
 use std::io::Write as _;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Mutex;
 
 use log::{Level, LevelFilter, Log, Metadata, Record};
@@ -16,6 +16,8 @@ const MAX_TEXT: usize = 240;
 
 static RING: Mutex<Option<Ring<LogLine>>> = Mutex::new(None);
 static CONSOLE_LEVEL: AtomicU8 = AtomicU8::new(Level::Info as u8);
+/// A `kvm` line (input changes, presses) waits: the link sends the ring now rather than on its 1 s beat.
+static KVM_WAITING: AtomicBool = AtomicBool::new(false);
 
 struct Logger;
 static LOGGER: Logger = Logger;
@@ -47,6 +49,11 @@ fn tag(target: &str) -> String {
 /// Up to `n` of the oldest lines waiting to be sent.
 pub fn take(n: usize) -> Vec<LogLine> {
     RING.lock().unwrap().as_mut().map(|r| r.take(n)).unwrap_or_default()
+}
+
+/// Whether a `kvm` line has been logged since the last call.
+pub fn take_kvm_waiting() -> bool {
+    KVM_WAITING.swap(false, Ordering::Relaxed)
 }
 
 pub fn waiting() -> usize {
@@ -98,6 +105,9 @@ impl Log for Logger {
             if let Ok(mut ring) = RING.try_lock() {
                 if let Some(ring) = ring.as_mut() {
                     ring.push(line);
+                    if record.target() == "kvm" {
+                        KVM_WAITING.store(true, Ordering::Relaxed);
+                    }
                 }
             }
         }
