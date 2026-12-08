@@ -153,6 +153,8 @@ impl Link {
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
         let url = link_url(&target.host);
+        #[cfg(bench_plain_ws)]
+        let url = url.replacen("wss://", "ws://", 1);
         let setup = target.credentials.is_setup();
         log::info!(target: "link", "connecting to {url}{}", if setup { " to be set up" } else { "" });
         let user_agent = format!("webkvm-xiao/{}", self.shared.info.firmware);

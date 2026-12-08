@@ -97,7 +97,8 @@ Olve.Homelab, the same pattern as the `-private` hosts, which publish the Tailsc
 | `paths` | `[/device/link]` only; every other path 404s |
 
 - **TLS stays on.** The XIAO connects to `wss://webkvm-lan.…/device/link` and verifies Traefik's Let's Encrypt
-  certificate. No pinning, and no plain `ws://`.
+  certificate. No pinning, and no plain `ws://`. The one exception is a bench image for a local WebKVM without a
+  certificate, built with a switch that no release sets (firmware README, "Bench image without TLS").
 - **What could break it** (open question 3):
   - Some routers drop public DNS answers that point at private addresses (DNS rebind protection). The check: from
     a LAN machine, the name must resolve to the node's LAN address. If the router drops it, either allow the

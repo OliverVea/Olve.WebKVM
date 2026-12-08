@@ -108,6 +108,19 @@ cd firmware/protocol && cargo test
     -o target/webkvm-xiao.bin target/riscv32imc-esp-espidf/release/webkvm-xiao
   ```
 
+### Bench image without TLS
+
+**Bench only.** For a local WebKVM without a certificate (e.g. `dotnet run` on the LAN), build with
+`WEBKVM_BENCH_PLAIN_WS=1`: the link then dials `ws://<host>/device/link` with no TLS, and the console warns
+`BENCH IMAGE` at every boot. Give it a version of its own, so WebKVM shows what it is:
+
+```sh
+cd firmware/xiao && WEBKVM_BENCH_PLAIN_WS=1 WEBKVM_VERSION=0.1.0-bench-ws cargo build --release
+```
+
+Never ship it: a release build leaves the variable unset and dials `wss://`. Build without it again before making a
+release image, since cargo reuses the build directory.
+
 ## Size
 
 - **The release image is 1,281,392 bytes,** 69.8% of one 1.75 MiB app slot (`0x1C0000` = 1,835,008 bytes), with

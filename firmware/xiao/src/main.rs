@@ -128,6 +128,8 @@ fn run() -> anyhow::Result<()> {
         pending_verify: running.pending_verify,
         safe_mode,
     };
+    #[cfg(bench_plain_ws)]
+    log::warn!(target: "webkvm", "BENCH IMAGE: the link dials plain ws:// without TLS; never ship it");
     log::info!(target: "webkvm", "WebKVM firmware {FIRMWARE} on ota_{}{}, reset: {reason:?}, boot {}",
         running.slot, if running.pending_verify { " (on trial)" } else { "" }, info.boot_id);
     if safe_mode {
