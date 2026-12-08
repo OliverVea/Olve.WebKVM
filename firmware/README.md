@@ -125,8 +125,8 @@ release image, since cargo reuses the build directory.
 
 ## Size
 
-- **The release image is 1,281,392 bytes,** 69.8% of one 1.75 MiB app slot (`0x1C0000` = 1,835,008 bytes), with
-  553,616 bytes to spare. The figure is for 2026-12-08.
+- **The release image is 1,289,680 bytes,** 70.3% of one 1.75 MiB app slot (`0x1C0000` = 1,835,008 bytes), with
+  545,328 bytes to spare. The figure is for 2026-12-08.
 - **The build doesn't check the size,** so check it after a change.
 - **Three things keep the image small:**
   - typify's pattern checks run in `protocol/src/pattern.rs`, not the `regress` engine (about 150 KB).
@@ -134,6 +134,31 @@ release image, since cargo reuses the build directory.
   - `build-std-features = ["optimize_for_size"]` drops std's backtrace symboliser.
   - mbedTLS is built as a TLS client only.
 - **Without these, the first build came to 1,827,440 bytes,** 7.5 KB under the limit.
+
+## Memory
+
+- **The heap is about 267 KB at boot.** On the C3, IRAM comes out of the same SRAM, so code kept in IRAM costs
+  heap.
+- **Measured on kvm-poc (2026-12-08),** with `mem` on the console and the heap lines in the log:
+
+  | Case | Free | Lowest since boot |
+  | --- | --- | --- |
+  | Setup network up | 154 KB | — |
+  | Setup over `ws` (bench), through adoption | 103 KB | 64 KB |
+  | Setup over `wss`, through adoption, two runs | 95 KB | 62 KB and 76 KB |
+  | Set up, `wss` link up, idle | 141 KB | 122 KB |
+
+- **What uses it:**
+  - each WPA3 join on the setup network takes 40 to 80 KB for a moment, and the setup flow makes several;
+  - a TLS handshake takes about 50 KB for a moment, and an open TLS link about 30 KB;
+  - starting Wi-Fi and the switch's tasks takes about 75 KB, and the setup network with its page 37 KB more.
+- **What keeps the margin:**
+  - every stack is about twice the most its task used (`sdkconfig.defaults`, and the threads' own sizes in the code);
+  - mbedTLS takes its buffers only while in use, and frees the CA and key data after the handshake;
+  - Wi-Fi's code runs from flash;
+  - the serial store (200 lines, 16 KiB) and the log ring (100 lines, 6 KiB) are capped in bytes.
+- **Before these,** a `wss` setup fell to 948 bytes free and a handshake failed for want of heap (`-0x2700`). The
+  log warns when the lowest falls under 16 KB, and names every failed allocation.
 
 The partition table (`xiao/partitions.csv`) and the boot settings match the ESPHome builds. The flash size, mode
 and frequency, the chip revisions, rollback, and the table at `0x8000` were checked against `desk-kvm`'s
