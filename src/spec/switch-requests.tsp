@@ -3,6 +3,7 @@ import "@olivervea/typespec-csharp";
 import "./errors.tsp";
 import "./ids.tsp";
 import "./switches.tsp";
+import "./shared/kvm.tsp";
 
 using Http;
 using Olve.CSharp;
@@ -26,6 +27,33 @@ model SwitchRequestAccepted {
 }
 
 model SwitchRequestReceipt {
+  requestId: SwitchRequestId;
+}
+
+/** An input of a switch: one a machine sits on, or one a profile sets. */
+model SwitchTarget {
+  switchId: KvmSwitchId;
+  input: Shared.KvmInput;
+}
+
+/**
+ * Several switches were asked at once (a machine's "Switch all here", a profile applied): every request was accepted,
+ * one per switch, and each goes on as a single request does.
+ */
+model SwitchRequestsAccepted {
+  ...AcceptedResponse;
+  @body receipt: SwitchRequestsReceipt;
+}
+
+model SwitchRequestsReceipt {
+  /** One per switch, in the order of the machine's or profile's `inputs`. */
+  requests: SwitchRequestRef[];
+}
+
+/** An accepted request of several: follow it at `GET /api/switch-requests/{requestId}` or on `GET /api/events`. */
+model SwitchRequestRef {
+  switchId: KvmSwitchId;
+  input: Shared.KvmInput;
   requestId: SwitchRequestId;
 }
 

@@ -111,10 +111,22 @@ union SwitchConnection {
   device: DeviceConnection,
 }
 
+/** The name an input goes by on the switch's buttons, e.g. the machine its cable comes from. */
+model InputLabel {
+  input: Shared.KvmInput;
+
+  @minLength(1)
+  @maxLength(40)
+  label: string;
+}
+
 /** What `POST /api/switches` adds: a switch whose XIAO runs ESPHome. Device switches come from device setup. */
 model NewSwitch {
   ...SwitchBasics;
   connection: EspHomeConnection;
+
+  /** The inputs' labels, at most one per input and none above `inputCount`; absent, no input has one. */
+  labels?: InputLabel[];
 }
 
 /**
@@ -124,6 +136,50 @@ model NewSwitch {
 model SwitchSettings {
   ...SwitchBasics;
   connection?: EspHomeConnection;
+
+  /**
+   * The inputs' labels, replacing the ones the switch has: at most one per input and none above `inputCount`; `[]`
+   * clears them. Absent, the switch keeps its labels, but for inputs above a lowered `inputCount`.
+   */
+  labels?: InputLabel[];
+}
+
+/**
+ * An input's source as the switch's serial log last told it: an HDMI KVM's controller logs its inputs while it runs.
+ *
+ * - `unknown`: nothing told: the switch sends no serial log (the USB switch, or a XIAO that doesn't read it), or its
+ *   controller hasn't spoken of this input since the service connected to the XIAO or the switch powered on.
+ * - `none`: no source detected: nothing plugged in, or what is plugged in has no power.
+ * - `detected`: a source is plugged in but sends no picture: asleep, or off with its port still powered.
+ * - `receiving`: the input receives a picture.
+ */
+enum InputSource {
+  `unknown`,
+  none,
+  detected,
+  receiving,
+}
+
+/**
+ * The output's monitor as the switch's serial log last told it.
+ *
+ * - `unknown`: nothing told, as for an input.
+ * - `none`: no monitor on the output.
+ * - `connected`: a monitor is on the output; no picture goes out to it.
+ * - `transmitting`: a picture goes out to the monitor.
+ */
+enum OutputSink {
+  `unknown`,
+  none,
+  connected,
+  transmitting,
+}
+
+/** One input of a switch: its label and its source. */
+model SwitchInputStatus {
+  input: Shared.KvmInput;
+  label: string | null;
+  source: InputSource;
 }
 
 /** One of the switches a XIAO controls: an HDMI KVM or the USB 3.0 switch. */
@@ -135,6 +191,15 @@ model KvmSwitch {
 
   /** The active input while `on`; null in every other state. */
   activeInput: Shared.KvmInput | null;
+
+  /**
+   * Inputs 1 to `inputCount`, in order. The labels are configuration; the sources are observed, never stored, and
+   * `unknown` again whenever the switch is `unavailable`, `off` or `starting`.
+   */
+  inputs: SwitchInputStatus[];
+
+  /** The output's monitor; observed as the sources are. */
+  output: OutputSink;
 }
 
 /** The command was accepted; what follows shows on the switch (`GET /api/events`). */
@@ -158,7 +223,8 @@ interface Switches {
 
   /**
    * Adds a switch. It is `unavailable` until the service, which connects right away, is connected to its XIAO.
-   * 400 for an invalid field; 409 when another switch has the key.
+   * 400 for an invalid field, a label for an input the switch doesn't have or two for one input; 409 when another
+   * switch has the key.
    *
    * A retry with the same `Idempotency-Key` within 24 hours answers what the first request did (the same
    * 201, 400 or 409), whatever its body, instead of adding again. The service forgets the keys when it
@@ -176,8 +242,10 @@ interface Switches {
    * Replaces a switch's configuration; a repeat leaves it as it is. A new `connection.address` or `readsState`
    * makes the switch `unavailable` and reconnects to the XIAO at the address. Requests already accepted carry on
    * under the new configuration: a press goes to the XIAO at the new address, and one the switch can't take
-   * fails as any press does. 400 for an invalid field, or a `connection` for a device switch; 409 when another
-   * switch has the key.
+   * fails as any press does. A lowered `inputCount` drops the inputs above it from every machine and profile
+   * (`machine.changed`, `profile.changed`, after the `switch.state`). 400 for an invalid field, a label for an input
+   * the switch doesn't have or two for one input, or a `connection` for a device switch; 409 when another switch has
+   * the key.
    */
   @route("{id}")
   @put update(
@@ -189,7 +257,9 @@ interface Switches {
    * Removes a switch and disconnects from its XIAO. Its `pending` requests end `failed`, tagged
    * `switch-removed`; so does a `pressing` one, whose press may already have reached the XIAO and can't
    * be taken back. On `GET /api/events` their `failed` comes before the `switch.removed`. Its requests
-   * stay readable at `GET /api/switch-requests/{requestId}` for the usual few minutes. A repeat answers 404.
+   * stay readable at `GET /api/switch-requests/{requestId}` for the usual few minutes. The switch is dropped from
+   * every machine and profile (`machine.changed`, `profile.changed`, after the `switch.removed`), and its log is
+   * forgotten. A repeat answers 404.
    * A device switch (`connection.kind` `device`): its credential is revoked, and its device is told to reset to
    * setup, now if it is connected, else when it next connects.
    */

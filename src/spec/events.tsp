@@ -4,6 +4,9 @@ import "@typespec/sse";
 import "./switches.tsp";
 import "./switch-requests.tsp";
 import "./device-setups.tsp";
+import "./machines.tsp";
+import "./profiles.tsp";
+import "./switch-logs.tsp";
 
 using Http;
 using SSE;
@@ -51,9 +54,46 @@ model SwitchRequestEvent {
   ...SwitchRequest;
 }
 
+/** A machine was added or changed (through its API, or a switch it sat on removed or lowered): the full machine. */
+model MachineChangedEvent {
+  type: "machine.changed";
+  ...Machine;
+}
+
+/** A machine was removed; nothing more is sent for its id. */
+model MachineRemovedEvent {
+  type: "machine.removed";
+  id: MachineId;
+  name: string;
+}
+
+/** A profile was added or changed (through its API, or a switch it set removed or lowered): the full profile. */
+model ProfileChangedEvent {
+  type: "profile.changed";
+  ...Profile;
+}
+
+/** A profile was removed; nothing more is sent for its id. */
+model ProfileRemovedEvent {
+  type: "profile.removed";
+  id: ProfileId;
+  name: string;
+}
+
+/**
+ * New lines of a switch's log, oldest first, each line sent once, as `GET /api/switches/{id}/log` answers them. A
+ * line that changes an input's source or the output's monitor comes before the `switch.state` that shows it.
+ */
+model SwitchLogEvent {
+  type: "switch.log";
+  switchId: KvmSwitchId;
+  lines: SwitchLogLine[];
+}
+
 /**
  * Events may have been missed (a `Last-Event-ID` that is not the latest event's: from another epoch, older,
- * or not one this run issued): re-read `GET /api/switches` and any request being waited on.
+ * or not one this run issued): re-read `GET /api/switches`, `GET /api/machines`, `GET /api/profiles`, any request
+ * being waited on, and each log being shown: `GET /api/switches/{id}/log` with `after` the last line you have.
  */
 model StreamResync {
   type: "resync";
@@ -83,14 +123,20 @@ union KvmEvent {
   @TypeSpec.Events.contentType("application/json") `switch.removed`: SwitchRemovedEvent,
   @TypeSpec.Events.contentType("application/json") `switch-request`: SwitchRequestEvent,
   @TypeSpec.Events.contentType("application/json") `device-setup`: DeviceSetupEvent,
+  @TypeSpec.Events.contentType("application/json") `machine.changed`: MachineChangedEvent,
+  @TypeSpec.Events.contentType("application/json") `machine.removed`: MachineRemovedEvent,
+  @TypeSpec.Events.contentType("application/json") `profile.changed`: ProfileChangedEvent,
+  @TypeSpec.Events.contentType("application/json") `profile.removed`: ProfileRemovedEvent,
+  @TypeSpec.Events.contentType("application/json") `switch.log`: SwitchLogEvent,
   @TypeSpec.Events.contentType("application/json") resync: StreamResync,
 }
 
 @route("/api/events")
 interface Events {
   /**
-   * The live state as server-sent events: `hello` first, then a `switch.state`, `switch.removed` or
-   * `switch-request` per change, and a `heartbeat` while idle. Ids are `<epoch>-<seq>` and nothing is
+   * The live state as server-sent events: `hello` first, then a `switch.state`, `switch.removed`,
+   * `switch-request`, `device-setup`, `machine.changed`, `machine.removed`, `profile.changed`, `profile.removed` or
+   * `switch.log` per change, and a `heartbeat` while idle. Ids are `<epoch>-<seq>` and nothing is
    * replayed: a reconnect whose `Last-Event-ID` is not the latest event's id (from another epoch, older, or
    * not one this run issued) gets `resync` after `hello`. A client 256 events behind is disconnected and re-reads on reconnect. The stream
    * ends when the service stops.

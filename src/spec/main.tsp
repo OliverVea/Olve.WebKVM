@@ -6,6 +6,9 @@ import "./instance.tsp";
 import "./switches.tsp";
 import "./switch-requests.tsp";
 import "./device-setups.tsp";
+import "./machines.tsp";
+import "./profiles.tsp";
+import "./switch-logs.tsp";
 import "./events.tsp";
 
 using Http;
