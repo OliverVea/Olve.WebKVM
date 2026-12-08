@@ -7,7 +7,7 @@ import type { Command, CommandContext } from '../registry';
 import { resolveSwitch } from '../resolve';
 import { waitSettings } from '../wait';
 
-const MISSING = '… lines missing …';
+const MISSING = '... lines missing ...';
 
 export const logCommands: Command[] = [
   {

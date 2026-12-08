@@ -4,7 +4,7 @@ const signature = (command: Command): string => commandKey(command).padEnd(28);
 
 export function usage(commands: readonly Command[]): string {
   return [
-    'wkvm — Olve.WebKVM (the KVM switches) from the terminal',
+    'wkvm - Olve.WebKVM (the KVM switches) from the terminal',
     '',
     'Usage:',
     '  wkvm <command> [args] [options]',
@@ -25,7 +25,7 @@ export function usage(commands: readonly Command[]): string {
 
 export function nounHelp(commands: readonly Command[], noun: string): string {
   return [
-    `wkvm ${noun} — commands:`,
+    `wkvm ${noun} - commands:`,
     '',
     ...commands
       .filter((c) => c.noun === noun)

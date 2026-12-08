@@ -159,7 +159,7 @@ export const deviceCommands: Command[] = [
         if (!wait) return;
       } else {
         ctx.stderr(`Setup code: ${issued.setupCode}   Link host: ${issued.linkHost}`);
-        ctx.stderr("Type both into the device's setup page; waiting for the device…");
+        ctx.stderr("Type both into the device's setup page; waiting for the device...");
       }
       const timeout = duration(ctx.args.optionOr('timeout', '30m'), 'timeout');
       const confirming = await waitSetup(ctx, issued.id, ['confirming'], timeout);

@@ -35,7 +35,7 @@ stores the resulting access/refresh tokens (0600).
 
 By default it runs the browser flow (OIDC auth-code + PKCE) on a loopback redirect. Over
 SSH / on a headless box that can't work, so it auto-switches to the device flow (RFC 8628):
-scan the printed QR code (or open the URL on your phone) and approve — no local browser or
+scan the printed QR code (or open the URL on your phone) and approve - no local browser or
 port-forward needed. Force either flow with --device or --browser.
 
 Use --url (or WKVM_API_URL) to log in to a specific instance, and --profile to keep
@@ -101,7 +101,7 @@ or says to run \`wkvm login\` and exits 1. --json prints { ok, user, instance }.
       if (result.expiresAt) ctx.out.line(`Access token expires ${result.expiresAt}.`);
       if (!result.hasRefreshToken)
         ctx.out.line(
-          'Warning: no refresh token issued (offline_access not granted) — re-run `wkvm login` when it expires.',
+          'Warning: no refresh token issued (offline_access not granted) - re-run `wkvm login` when it expires.',
         );
     });
   },
@@ -188,7 +188,7 @@ async function browserFlow(
       page(200, 'Login failed. You can close this tab and return to the terminal.');
       return rejectCode(
         new CliError(
-          `Authorization failed: ${error} — ${url.searchParams.get('error_description') ?? error}`,
+          `Authorization failed: ${error} - ${url.searchParams.get('error_description') ?? error}`,
         ),
       );
     }
@@ -196,7 +196,7 @@ async function browserFlow(
       page(400, 'State mismatch. You can close this tab.');
       return rejectCode(
         new CliError(
-          'OAuth state mismatch — aborting (possible CSRF or a stale redirect).',
+          'OAuth state mismatch - aborting (possible CSRF or a stale redirect).',
         ),
       );
     }
@@ -237,7 +237,7 @@ async function browserFlow(
     ctx.stderr(`  ${url}`);
     ctx.stderr('');
     ctx.openBrowser(url);
-    ctx.stderr('Waiting for the authentication redirect…');
+    ctx.stderr('Waiting for the authentication redirect...');
     return await exchangeCode(
       ctx.fetch,
       discovery.tokenEndpoint,
@@ -296,7 +296,7 @@ async function deviceFlow(
     ctx.stderr(`  Link: ${device.verificationUriComplete}`);
   ctx.stderr(`  Code: ${device.userCode}`);
   ctx.stderr('');
-  ctx.stderr('Waiting for approval…');
+  ctx.stderr('Waiting for approval...');
   return pollDevice(ctx.fetch, discovery.tokenEndpoint, clientId, device, {
     now: ctx.now,
     sleep: ctx.sleep,

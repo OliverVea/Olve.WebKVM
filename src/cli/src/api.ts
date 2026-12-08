@@ -59,7 +59,7 @@ export function apiError(status: number, statusText: string, body: unknown): Cli
     : [];
   if (problems.length) return new CliError(problems, retryable);
   const text = typeof body === 'string' ? body : body ? JSON.stringify(body) : '';
-  const detail = text.trim() ? ` — ${snippet(text)}` : '';
+  const detail = text.trim() ? ` - ${snippet(text)}` : '';
   return new CliError(
     `Request failed: ${status} ${statusText}${detail}`.trimEnd(),
     retryable,
@@ -68,5 +68,5 @@ export function apiError(status: number, statusText: string, body: unknown): Cli
 
 function snippet(body: string): string {
   const line = body.trim().replace(/\s+/g, ' ');
-  return line.length <= 200 ? line : `${line.slice(0, 199)}…`;
+  return line.length <= 200 ? line : `${line.slice(0, 199)}...`;
 }

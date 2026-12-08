@@ -122,7 +122,7 @@ ${WAIT_HELP}
     options: ['name', 'inputs', 'address', 'label'],
     summary:
       'Add an ESPHome switch: wkvm switch add <key> --name <n> --inputs <1-4> --address <url>',
-    detail: `wkvm switch add <key> --name <name> --inputs <1-4> --address <http://…> [--reads-state] [--label <input>=<text> …]
+    detail: `wkvm switch add <key> --name <name> --inputs <1-4> --address <http://...> [--reads-state] [--label <input>=<text> ...]
 
   Adds a switch whose XIAO runs ESPHome; a device switch comes from \`wkvm device add\`.
   --reads-state     Its XIAO reads the switch's status lines (state and active input)
@@ -159,8 +159,8 @@ ${WAIT_HELP}
     flags: ['clear-labels'],
     options: ['key', 'name', 'inputs', 'address', 'reads-state', 'label'],
     summary: "Change a switch's settings; what isn't given is kept",
-    detail: `wkvm switch set <switch> [--key …] [--name …] [--inputs 1-4] [--address <url>] [--reads-state true|false]
-                         [--label <input>=<text> …] [--clear-labels]
+    detail: `wkvm switch set <switch> [--key ...] [--name ...] [--inputs 1-4] [--address <url>] [--reads-state true|false]
+                         [--label <input>=<text> ...] [--clear-labels]
 
   Reads the switch and replaces its settings with what is given; --label replaces every label.`,
     async run(ctx) {

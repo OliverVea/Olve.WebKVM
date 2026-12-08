@@ -169,8 +169,8 @@ function commandsOf(kind: Kind, shortcut: { noun: string; summary: string }): Co
       flags: n === 'preset' ? ['current'] : [],
       summary:
         n === 'preset'
-          ? 'Add a preset: wkvm preset add <name> (--input <switch>=<input> … | --current)'
-          : 'Add a machine: wkvm machine add <name> --input <switch>=<input> …',
+          ? 'Add a preset: wkvm preset add <name> (--input <switch>=<input> ... | --current)'
+          : 'Add a machine: wkvm machine add <name> --input <switch>=<input> ...',
       async run(ctx) {
         const created = await kind.create(
           ctx,
@@ -186,7 +186,7 @@ function commandsOf(kind: Kind, shortcut: { noun: string; summary: string }): Co
       operands: 1,
       options: ['name', 'input'],
       flags: n === 'preset' ? ['current'] : [],
-      summary: `Rename a ${n} or replace its inputs: wkvm ${n} set <${n}> [--name …] [--input <switch>=<input> …]`,
+      summary: `Rename a ${n} or replace its inputs: wkvm ${n} set <${n}> [--name ...] [--input <switch>=<input> ...]`,
       async run(ctx) {
         const item = await kind.resolve(ctx, ctx.args.operand(0)!);
         const inputs = (await inputsOf(kind, ctx, false)) ?? item.inputs;
