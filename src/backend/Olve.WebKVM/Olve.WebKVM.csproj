@@ -27,6 +27,12 @@
     <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
   </ItemGroup>
 
+  <!-- The install scripts served at /install.sh and /install.ps1 (Distribution/). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Distribution/install.sh" LogicalName="Olve.WebKVM.Distribution.install.sh" />
+    <EmbeddedResource Include="Distribution/install.ps1" LogicalName="Olve.WebKVM.Distribution.install.ps1" />
+  </ItemGroup>
+
   <ItemGroup>
     <AdditionalFiles Include="BannedSymbols.txt" />
   </ItemGroup>

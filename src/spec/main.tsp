@@ -10,6 +10,7 @@ import "./machines.tsp";
 import "./presets.tsp";
 import "./switch-logs.tsp";
 import "./events.tsp";
+import "./distribution.tsp";
 
 using Http;
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# What the pipeline's test step checks: the contract, formatting, the frontend, the pipeline
-# definition, the screenshot harness and the .NET build.
+# What the pipeline's test step checks: the contract, formatting, the frontend, the wkvm CLI, the
+# pipeline definition, the screenshot harness and the .NET build.
 #
 #   tools/check.sh            every check
 #   tools/check.sh --full     every check, the tests and the template-parity report (what the
@@ -24,7 +24,7 @@ if [[ "$mode" == "--hook" ]]; then
   trap 'exit 2' ERR
 fi
 
-declare -A want=([backend]=1 [frontend]=1 [pipeline]=1 [screenshots]=1)
+declare -A want=([backend]=1 [frontend]=1 [cli]=1 [pipeline]=1 [screenshots]=1)
 if [[ "$mode" == "--changed" || "$mode" == "--hook" ]]; then
   base=$(git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null || echo origin/main)
   want=()
@@ -33,9 +33,10 @@ if [[ "$mode" == "--changed" || "$mode" == "--hook" ]]; then
       "" | docs/* | *.md | .claude/*) ;;
       src/backend/*) want[backend]=1 ;;
       src/frontend/*) want[frontend]=1 ;; # DELETE-WITH-THE-FRONTEND
+      src/cli/*) want[cli]=1 ;;
       .pipelines/*) want[pipeline]=1 ;;
       tools/screenshots/* | tools/screenshots.sh) want[screenshots]=1 ;;
-      *) want=([backend]=1 [frontend]=1 [pipeline]=1 [screenshots]=1) ;;
+      *) want=([backend]=1 [frontend]=1 [cli]=1 [pipeline]=1 [screenshots]=1) ;;
     esac
   done < <({ git diff --name-only "$base" --; git ls-files --others --exclude-standard; } | sort -u)
   if [[ ${#want[@]} == 0 ]]; then
@@ -54,6 +55,7 @@ pipeline_deps() { [[ -d node_modules ]] || bun install; }
 if [[ "$mode" == "--fix" ]]; then
   step "format"
   (cd src/frontend && deps && bun run format >/dev/null) # DELETE-WITH-THE-FRONTEND
+  (cd src/cli && deps && bun run format >/dev/null)
   (cd .pipelines && pipeline_deps && bunx prettier --write '*.ts' 'lib/*.ts' ../tools/*.ts ../tools/screenshots/*.ts >/dev/null)
   dotnet format Olve.WebKVM.slnx
 fi
@@ -78,6 +80,12 @@ fi
 if has frontend; then
   step "frontend"
   (cd src/frontend && deps && bun run lint && bun run build)
+fi
+
+if has cli; then
+  step "cli"
+  # The scenarios skip here (no server): tools/api-image.sh and beta-test run them.
+  (cd src/cli && deps && bun run format:check && bun run typecheck && bun test)
 fi
 
 if has backend; then

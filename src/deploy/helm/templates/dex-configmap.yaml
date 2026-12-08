@@ -38,12 +38,18 @@ data:
           teamNameField: slug
           {{- end }}
     staticClients:
-      # The SPA: a public client (PKCE, no secret). With redirectURIs listed, Dex accepts only those.
+      # The SPA (its /callback) and `wkvm login` (device flow, or the loopback below). With redirectURIs listed,
+      # Dex accepts only those.
       - id: {{ .Values.auth.clientId | default .Chart.Name }}
         name: {{ .Chart.Name }}
         public: true
         redirectURIs:
           - {{ printf "%s/callback" $origin | quote }}
+          - /device/callback
+          # `wkvm login`'s loopback listener (src/cli/src/commands/login.ts LOOPBACK_PORTS).
+          {{- range list 48670 48671 48672 48673 48674 }}
+          - {{ printf "http://127.0.0.1:%d/callback" . | quote }}
+          {{- end }}
           {{- range .Values.dex.extraRedirectURIs }}
           - {{ . | quote }}
           {{- end }}

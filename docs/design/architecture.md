@@ -19,6 +19,7 @@
 | Device link | Each switch has a `connection` and `readsState`. An ESPHome switch's connection is its XIAO's `address` (http or https, host and port only; not a secret); the XIAOs' ESPHome credentials are one shared pair in configuration (an optional Secret when deployed), never in the API; without them the service starts and its ESPHome switches stay unavailable, so a deployment with only device switches needs no Secret. A device switch's connection is its device, made by device setup. A switch with `readsState: false` is done once its XIAO takes the press, its state `unknown`. |
 | State | `unavailable` (the service is not connected to the XIAO) next to `unknown` (connected, no state), as Home Assistant has them. A request to an unavailable switch answers 503 `xiao-unreachable`. Removing a switch fails its waiting and pressing requests (`switch-removed`) and streams `switch.removed`. |
 | Presets | A named set of inputs for some or all of the switches, applied in one go, is a **preset** (`/api/presets`, `presets.json`). "Profile" is left to the `wkvm` CLI's instance profiles, as in `pl` and `reg`. |
+| CLI | `wkvm`, built as `pl` and `reg` are (bun on the generated client), shipped only from each instance (`/download`, `/install.sh`, `/install.ps1`); switching doesn't wait unless `--wait` is given ([cli.md](cli.md)). Nothing depends on it. |
 | Deploy | Through Olve.Pipelines, from a public GitHub repo (`OliverVea/Olve.WebKVM`); not set up yet. |
 
 ## Devices (decided; the service side is built, the firmware isn't)

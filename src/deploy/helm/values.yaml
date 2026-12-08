@@ -79,6 +79,8 @@ config:
   # The device link's LAN host the Add device page shows (Devices:LinkHost): Traefik on the node's LAN address,
   # a Let's Encrypt certificate, /device/link only (Olve.Homelab). values-beta.yaml has beta's.
   Devices__LinkHost: "kvm-link.ovea.pro"
+  # The origin the install scripts download wkvm from (PublicUrl). values-beta.yaml has beta's.
+  PublicUrl: "https://kvm-private.ovea.pro"
 
 # Extra env vars from existing Secrets: [{ name: <secret>, optional: <bool>, envMap: { <ENV_VAR>: <key> } }].
 # `optional: true` lets the pod start without the Secret (the env vars are then unset).

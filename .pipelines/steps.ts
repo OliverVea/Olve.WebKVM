@@ -92,7 +92,7 @@ export const betaTest = implement(
   step({
     name: 'beta-test',
     description:
-      "Runs the whole API test suite against beta in-cluster, with a machine token and fake devices on the device link, and checks the SPA is served and beta's Dex answers discovery with the SPA's issuer.",
+      "Runs the whole API test suite against beta in-cluster, with a machine token and fake devices on the device link; installs wkvm from beta and runs its scenarios with it (tools/cli-scenarios.sh, press-free); and checks the SPA is served and beta's Dex answers discovery with the SPA's issuer.",
     image: DOTNET_SDK_IMAGE,
     input: { source: Source, release: HelmRelease },
     secrets: [BETA_TOKEN],
@@ -119,6 +119,13 @@ export const betaTest = implement(
       },
     });
     ctx.log('API tests passed against beta', { url });
+    // wkvm as a user gets it, from beta's own /download. Never WKVM_SCENARIO_MAY_PRESS: beta's ESPHome switches are
+    // real; the scenarios' own switches stay unreachable there.
+    await ctx.exec(['bash', 'tools/cli-scenarios.sh', url], {
+      cwd: tree,
+      env: { ...DOTNET_ENV, WKVM_TOKEN: ctx.secrets.BETA_TOKEN },
+    });
+    ctx.log('wkvm scenarios passed against beta', { url });
   },
 );
 
@@ -126,7 +133,7 @@ export const prodTest = implement(
   step({
     name: 'prod-test',
     description:
-      'Read-only smoke test of prod: health, the auth config, the SPA, that the switch API needs a token and that the device link needs a device credential.',
+      'Read-only smoke test of prod: health, the auth config, the SPA, the wkvm download and install scripts, that the switch API needs a token and that the device link needs a device credential.',
     image: 'alpine:3.22',
     input: { release: HelmRelease },
     timeoutSeconds: 180,

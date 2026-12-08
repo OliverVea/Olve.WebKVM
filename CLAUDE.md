@@ -4,7 +4,7 @@ Olve.WebKVM: a spec-first .NET API service, from the `olve-api` template.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the layout, build, configuration, contract, tests and deploy.
 The design is in [docs/design/](docs/design/): [architecture.md](docs/design/architecture.md) (tech
-decisions), [roadmap.md](docs/design/roadmap.md) (what's next).
+decisions), [roadmap.md](docs/design/roadmap.md) (what's next), [cli.md](docs/design/cli.md) (the `wkvm` CLI).
 
 ## How to work here
 
@@ -49,6 +49,8 @@ tools/check.sh [--full|--fix|--changed]                 # What the pipeline chec
 tools/api-image.sh [--native]                           # API tests against the Docker image, or the AOT binary (the AOT check)
 tools/screenshots.sh [--docker]                         # The SPA's screenshots, every layout and theme → artifacts/screenshots/
 tools/firmware-test.sh                                  # The firmware's host tests (firmware/protocol)
+cd src/cli && bun run src/main.ts <command>             # wkvm from source; bun test for its unit tests
+tools/cli-scenarios.sh <url>                            # wkvm's scenarios, installed from <url> (WKVM_TOKEN)
 ```
 
 A `PreToolUse` hook runs `tools/check.sh --hook` before every `git push`: the checks for what changed

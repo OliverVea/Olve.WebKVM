@@ -1,0 +1,128 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { type Io, run } from '../src/cli';
+
+export type Recorded = {
+  method: string;
+  url: string;
+  path: string;
+  headers: Headers;
+  body: unknown;
+};
+
+type Reply =
+  | {
+      status?: number;
+      statusText?: string;
+      body?: unknown;
+      headers?: Record<string, string>;
+      /** Server-sent events: each string is one chunk; the stream then stays open until the request aborts. */
+      stream?: string[];
+      /** The server ends the stream after its chunks. */
+      ends?: boolean;
+    }
+  | Error;
+
+function parseBody(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+/** A fetch stand-in that records each request and answers with `reply(request)`. */
+export function fakeFetch(reply: (req: Recorded) => Reply) {
+  const requests: Recorded[] = [];
+  const fn = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const request = new Request(input, init);
+    const text = await request.text();
+    const recorded: Recorded = {
+      method: request.method,
+      url: request.url,
+      path: new URL(request.url).pathname + new URL(request.url).search,
+      headers: request.headers,
+      body: text ? parseBody(text) : undefined,
+    };
+    requests.push(recorded);
+    const r = reply(recorded);
+    if (r instanceof Error) throw r;
+    const status = r.status ?? 200;
+    if (r.stream) {
+      const chunks = r.stream;
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk));
+          const close = () => {
+            try {
+              controller.close();
+            } catch {
+              /* already closed */
+            }
+          };
+          if (r.ends || request.signal.aborted) close();
+          else request.signal.addEventListener('abort', close, { once: true });
+        },
+      });
+      return new Response(stream, {
+        status,
+        headers: { 'Content-Type': 'text/event-stream' },
+      });
+    }
+    const body =
+      r.body === undefined
+        ? null
+        : typeof r.body === 'string'
+          ? r.body
+          : JSON.stringify(r.body);
+    return new Response(body, {
+      status,
+      statusText: r.statusText ?? '',
+      headers: { 'Content-Type': 'application/json', ...(r.headers ?? {}) },
+    });
+  };
+  return { fetch: fn as typeof fetch, requests };
+}
+
+/** Runs `wkvm` with captured output, an empty temp home (no profiles) and the given fetch. */
+export async function wkvm(
+  argv: string[],
+  options: {
+    fetch?: typeof fetch;
+    env?: Record<string, string>;
+    home?: string;
+    sleep?: (ms: number) => Promise<void>;
+    stdin?: string;
+    stdinIsTerminal?: boolean;
+    prompt?: (text: string) => Promise<string>;
+    openBrowser?: (url: string) => void;
+    /** Sees each write to stdout before it is captured; throwing plays a failed write. */
+    onStdout?: (text: string) => void;
+  } = {},
+) {
+  const home = options.home ?? mkdtempSync(join(tmpdir(), 'wkvm-test-'));
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const io: Io = {
+    stdout: (text) => {
+      options.onStdout?.(text);
+      stdout.push(text);
+    },
+    stderr: (line) => stderr.push(line),
+    env: { HOME: home, ...(options.env ?? {}) },
+    fetch: options.fetch,
+    interactive: false,
+    now: () => new Date('2026-10-28T12:00:00Z'),
+    sleep: options.sleep ?? (async () => {}),
+    stdoutBytes: (bytes) => stdout.push(new TextDecoder().decode(bytes)),
+    stdin: async () => options.stdin ?? '',
+    stdinIsTerminal: options.stdinIsTerminal ?? options.stdin === undefined,
+    prompt: options.prompt,
+    openBrowser: options.openBrowser,
+  };
+  const code = await run(argv, io);
+  return { code, stdout: stdout.join(''), stderr: stderr.join('\n'), home };
+}
+
+export const ID = '11111111-1111-1111-1111-111111111111';

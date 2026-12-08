@@ -17,10 +17,12 @@ src/
 │   │   ├── Drivers/                    IKvmDriver, the XIAO link: in-memory, and ESPHome (the XIAOs' web servers)
 │   │   ├── Streaming/                  GET /api/events: the broadcaster and the store-change registration that feeds it
 │   │   ├── Stores/                     EntityStore snapshot persistence
+│   │   ├── Distribution/               The wkvm downloads and install scripts (/download, /install.sh, /install.ps1)
 │   │   └── Health/                     /health
 │   ├── Olve.WebKVM.UnitTests/    Unit tests (TUnit + Rocks)
 │   └── Olve.WebKVM.ApiTests/     API tests over HTTP (TUnit): in-process, or API_BASE_URL
 ├── frontend/                           Vanilla Web Components + TypeScript SPA (bun), served from the server's wwwroot
+├── cli/                                The wkvm CLI (bun, compiled per platform into the image's cli/); scenarios/ holds its Gherkin features
 └── deploy/helm/                        The chart: a ClusterIP Service, no Ingress
 .pipelines/                             The Olve.Pipelines pipeline (beta, then prod)
 docs/design/                            Architecture and roadmap
@@ -29,6 +31,8 @@ tools/check.sh                          The checks; the pipeline's test step run
 tools/api-image.sh                      The API tests against the Docker image, or --native the AOT binary (the AOT check)
 tools/screenshots.sh                    The SPA's screenshots, every layout and theme (tools/screenshots/: the views, the fake API)
 tools/firmware-test.sh                  The firmware's host tests (firmware/protocol)
+tools/cli-scenarios.sh                  Installs wkvm from a server and runs its scenarios against it
+tools/recordings/                       Recorded answers the CLI's unit tests replay (beta's Dex discovery)
 tools/version.cs                        CalVer versions
 tools/template-parity.ts                What the olve-api template has that this repo lacks (Template parity)
 .template.json                          The template version this repo synced with, and its opt-outs
@@ -77,6 +81,8 @@ Sources, highest first: command-line args (`--Port 9090`), user secrets (`dotnet
 | `Auth:Disable` | `false` | Every endpoint anonymous (the chart's `auth.mode: none`) |
 | `Auth:SigningKey` | — | Local HS256 key (bypasses OIDC, for dev and tests) |
 | `Logging:Console:FormatterName` | `simple` | `json` for JSON lines (the chart sets it) |
+| `PublicUrl` | — | The origin the install scripts download `wkvm` from (the chart sets it); unset = the request's own |
+| `Cli:Directory` | `cli/` beside the app | Where the `wkvm` binaries for `/download` are; missing = every download 404 |
 | `OpenTelemetry:Endpoint` | — | OTLP endpoint (traces, metrics and logs under `/v1/…`); unset or empty = no exporter |
 | `OpenTelemetry:Protocol` | gRPC | `http` for OTLP over HTTP/protobuf |
 | `OpenTelemetry:Headers` | — | OTLP headers, `k1=v1,k2=v2`, e.g. a backend's API key |
@@ -192,6 +198,8 @@ Nothing generated is committed. There is no C# client: the API tests talk raw HT
 | POST | `/api/presets/{id}/requests` | Yes | Apply it: 202 with a request per switch, or 400/404/503 with none asked |
 | GET | `/api/events` | Yes | Server-sent events: `hello`, `switch.state`, `switch.removed`, `switch-request`, `switch.log`, `machine.changed`, `machine.removed`, `preset.changed`, `preset.removed`, `device-setup`, `resync`, `heartbeat` |
 | GET | `/device/link` | Device or setup code | The device link's WebSocket (not a contract operation; `docs/STANDARDS.md`) |
+| GET | `/download/{asset}` | No | The `wkvm` binary this server was built with (`wkvm-linux-x64`, `-linux-arm64`, `-darwin-arm64`, `-darwin-x64`, `wkvm-win-x64.exe`), or 404 |
+| GET | `/install.sh`, `/install.ps1` | No | Install scripts for that `wkvm`, pointed at `PublicUrl` |
 | GET | `/openapi/v1.json` | No | The OpenAPI document |
 
 ## The SPA's files
@@ -238,10 +246,10 @@ Where each test runs in the pipeline (Deploy), and how long it took in `pl dev r
 | Stage | Step | What runs | Time | Needs |
 |---|---|---|---|---|
 | 2 | `test` | `tools/check.sh --full`: the contract, formatting, lint, the build, the unit tests, the API tests in process, the frontend's tests | 45 s | |
-| 2 | `image-test` | `tools/api-image.sh --native`: the API tests against the AOT binary, on the InMemory driver (presses, fake devices) and the ESPHome driver (fake XIAOs) | 1.5 min | |
+| 2 | `image-test` | `tools/api-image.sh --native`: the API tests against the AOT binary, on the InMemory driver (presses, fake devices) and the ESPHome driver (fake XIAOs), then the `wkvm` scenarios against the InMemory app | 1.5 min | |
 | 2 | `firmware-test` | `tools/firmware-test.sh`: the firmware's host tests | 45 s | `firmware/` in the tree, else skipped |
-| 4 | `beta-test` | The API tests against beta's in-cluster Service (fake devices, no presses), beta's Dex discovery, the SPA | 30 s | `BETA_TOKEN` |
-| 6 | `prod-test` | Read-only smoke test of prod | 2 s | |
+| 4 | `beta-test` | The API tests against beta's in-cluster Service (fake devices, no presses), the `wkvm` scenarios with wkvm installed from beta (no presses), beta's Dex discovery, the SPA | 30 s | `BETA_TOKEN` |
+| 6 | `prod-test` | Read-only smoke test of prod, including the `wkvm` download and install scripts | 2 s | |
 
 A pull request's `ci` runs stage 2 without `build`. Where a new test goes:
 
@@ -251,6 +259,8 @@ A pull request's `ci` runs stage 2 without `build`. Where a new test goes:
 - **A page or state of the SPA:** the frontend's tests (`src/frontend`), and a view in `tools/screenshots/views.ts`
   with the answers it needs, to look at it (Screenshots; not run by the pipeline).
 - **Firmware logic:** a test in `firmware/protocol` (Firmware).
+- **A `wkvm` command:** a unit test in `src/cli/tests`, and a scenario in `src/cli/scenarios/features` for what a
+  user sees (CLI).
 
 `dotnet test` runs the unit tests and the API tests in-process (`dotnet test -p:RunApiTests=false` for
 unit tests only). The API tests (`ApiTarget`) run against any server when `API_BASE_URL` is set:
@@ -296,6 +306,25 @@ dependency (e.g. PostgreSQL), give the in-process host its connection string in
 `ApiFactory.ConfigureWebHost` and pass the same setting as an env var in `tools/api-image.sh`. The script starts the app
 twice, on the InMemory driver and on the ESPHome driver (for `EspHomeTests`), each on 127.0.0.1 at a free port.
 
+### CLI
+
+`wkvm` (`src/cli/`, [docs/design/cli.md](docs/design/cli.md)) is a bun + TypeScript client on the contract's
+generated client, compiled per platform by the Dockerfile's `cli` stage into the image's `cli/`, so each server
+serves the `wkvm` that matches its API:
+
+```bash
+irm https://kvm-private.ovea.pro/install.ps1 | iex            # Windows: %LOCALAPPDATA%\Programs\wkvm, on the user PATH
+curl -fsSL https://kvm-private.ovea.pro/install.sh | sh       # Linux/macOS: ~/.local/bin/wkvm
+cd src/cli && bun run src/main.ts <command>                   # From source (after cd src/spec && bun run build)
+cd src/cli && bun test                                        # Unit tests; the scenarios skip without a server
+WKVM_TOKEN=olve-webkvm_… tools/cli-scenarios.sh <url>         # The scenarios, with wkvm installed from <url>
+```
+
+The scenarios (`scenarios/features/*.feature`, sentences in `scenarios/steps.ts`) follow the API tests' rules:
+each adds its own `apitest-` switch with an `.invalid` address and removes it. `@presses` scenarios run only with
+`WKVM_SCENARIO_MAY_PRESS=1`, which only `tools/api-image.sh` sets, against the InMemory app; `@unreachable` ones run
+only without it. A new feature is approved by the owner, as a spec change is.
+
 ### Screenshots
 
 `tools/screenshots.sh` builds the SPA and shoots each view of `tools/screenshots/views.ts` on a desktop
@@ -335,13 +364,16 @@ with `pl dev describe`.
 1. `source` (the pushed commit), then `build` (kaniko, base images through the homelab pull-through
    caches) ∥ `test` (`tools/check.sh --full`) ∥ `image-test` (`tools/api-image.sh --native`: the API suite
    against the AOT binary, with presses, fake devices and the ESPHome driver against fake XIAOs; the chiseled image
-   itself first runs on beta) ∥ `firmware-test` (`tools/firmware-test.sh`).
+   itself first runs on beta; then the `wkvm` scenarios against the InMemory app) ∥ `firmware-test`
+   (`tools/firmware-test.sh`).
 2. `deploy-beta` (Helm, `apps-beta`) → `beta-test`: the whole API test suite
    against beta's in-cluster Service with beta's machine token (`BETA_TOKEN`) and fake devices on its device
    link (`API_FAKE_DEVICES=1`, never `API_MAY_PRESS`), that beta's Dex answers discovery with the issuer the SPA
-   is given, and the SPA.
+   is given, and the SPA; then `tools/cli-scenarios.sh` installs `wkvm` from beta and runs its scenarios with
+   `BETA_TOKEN` (never `WKVM_SCENARIO_MAY_PRESS`).
 3. `deploy-prod` (`apps`) → `prod-test`: read-only smoke test (`/health`, `/api/auth-config`,
-   the SPA, and an anonymous read and write of the switch API and an anonymous `/device/link` answering 401).
+   the SPA, the `wkvm` install scripts and download, and an anonymous read and write of the switch API and an
+   anonymous `/device/link` answering 401).
 
 A pull request gets `ci` (`.pipelines/ci.ts`): `source`, then `test` ∥ `image-test` ∥ `firmware-test`, deploying
 nothing; its result is the pull request's `olve/ci` status.
