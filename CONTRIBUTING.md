@@ -364,6 +364,14 @@ A fresh deploy needs, per namespace:
   secrets must still be set, to anything, since the deploys declare them): that Dex must list
   `clientId` (default `olve-webkvm`) as a public static client with `https://<host>/callback` as a
   redirect URI, and load GitHub groups if `allow.orgs` is set. beta-test then checks discovery at `issuer`.
+- **The device link's LAN host.** Devices reach the service on the LAN, not over Tailscale: an Olve.Homelab `apps`
+  entry per stage whose host resolves to the node's LAN address, with a Let's Encrypt certificate and only
+  `/device/link` routed (docs/design/device-link.md, "Reaching WebKVM on the LAN"). The chart sets
+  `Devices__LinkHost` to it: `kvm-private.ovea.pro` in `values.yaml`, `kvm-beta.ovea.pro` in `values-beta.yaml`
+  (the beta target's `values` in the pipeline config).
+- **The data volume.** `persistence` (on by default) claims a 1 GiB ReadWriteOnce PVC `olve-webkvm-data` on the
+  default storage class, kept on `helm uninstall`, and runs the app with `Storage:Mode` `Persistent` in it: the
+  switches, devices and their credentials survive a restart. The deployment then rolls out with `Recreate`.
 - **The XIAOs' credentials, only with ESPHome switches.** A Secret `olve-webkvm-esphome` with keys `username` and
   `password` (the ESPHome `web_server` `auth`), which `values.yaml`'s `secrets` maps to `Kvm__EspHome__*`. It is
   optional: without it the pod starts and ESPHome switches stay unavailable; device switches don't need it. The switches themselves are added through the API on each instance; the cluster resolves

@@ -5,3 +5,5 @@ config:
   # failures already log at Warning) plus the framework's own JwtBearer detail. Beta-only.
   Logging__LogLevel__Olve.WebKVM.Auth: "Debug"
   Logging__LogLevel__Microsoft.AspNetCore.Authentication: "Debug"
+  # Beta's device link host (Devices:LinkHost), LAN-only like prod's.
+  Devices__LinkHost: "kvm-beta.ovea.pro"

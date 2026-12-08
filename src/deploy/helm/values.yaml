@@ -59,6 +59,16 @@ dex:
       cpu: 200m
       memory: 128Mi
 
+# The app's data volume: Storage:Mode Persistent with Storage:Directory at mountPath, so the switches
+# (switches.json), devices and their credentials (devices.json) and the rest of the snapshots survive a restart.
+# Off = Ephemeral (in memory). A ReadWriteOnce PVC <release>-data, kept on `helm uninstall`; storageClass ""
+# = the cluster's default.
+persistence:
+  enabled: true
+  size: 1Gi
+  storageClass: ""
+  mountPath: /data
+
 config:
   Host: "0.0.0.0"
   Port: "5000"
@@ -66,6 +76,9 @@ config:
   Logging__LogLevel__Microsoft.AspNetCore: "Warning"
   # JSON lines on stdout: the homelab's node collector ships them to OpenObserve as queryable fields.
   Logging__Console__FormatterName: "json"
+  # The device link's LAN host the Add device page shows (Devices:LinkHost): Traefik on the node's LAN address,
+  # a Let's Encrypt certificate, /device/link only (Olve.Homelab). values-beta.yaml has beta's.
+  Devices__LinkHost: "kvm-private.ovea.pro"
 
 # Extra env vars from existing Secrets: [{ name: <secret>, optional: <bool>, envMap: { <ENV_VAR>: <key> } }].
 # `optional: true` lets the pod start without the Secret (the env vars are then unset).

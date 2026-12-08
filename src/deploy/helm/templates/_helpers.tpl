@@ -21,6 +21,10 @@ The server's settings: .Values.config, with .Values.auth (when set) mapped onto 
 */}}
 {{- define "app.config" -}}
 {{- $c := deepCopy (.Values.config | default dict) -}}
+{{- if .Values.persistence.enabled -}}
+{{- $_ := set $c "Storage__Mode" "Persistent" -}}
+{{- $_ := set $c "Storage__Directory" .Values.persistence.mountPath -}}
+{{- end -}}
 {{- with .Values.auth -}}
 {{- $mode := .mode | default "" -}}
 {{- if eq $mode "none" -}}
