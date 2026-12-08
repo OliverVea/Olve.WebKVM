@@ -1,6 +1,7 @@
 # Olve.WebKVM — Device link and firmware (design draft)
 
-> Status: **draft for the owner's review**, 2026-12-08. Nothing here is built. The spec draft that goes with it is
+> Status: **draft for the owner's review**, 2026-12-08; the device link is LAN-only for now (owner, the same day).
+> Nothing here is built. The spec draft that goes with it is
 > in `src/spec/` (`device/`, `shared/`, `device-setups.tsp`, and changes to `switches.tsp` and `events.tsp`). The
 > backend doesn't compile against that draft yet: its handlers come with the build, after the spec is approved.
 > Decisions already made are in [architecture.md](architecture.md); the milestones are in [roadmap.md](roadmap.md).
@@ -10,9 +11,12 @@
 - **Each XIAO runs WebKVM's own firmware**, written in Rust on ESP-IDF (`esp-idf-svc`). It is one generic image:
   nothing about the switch, the network or WebKVM is compiled in. The XIAO is single-purpose. Every integration,
   Home Assistant included, goes through WebKVM's public API and event stream, never through the device.
-- **The device dials WebKVM.** It opens one TLS WebSocket (`wss://<link host>/device/link`) and keeps it open.
-  The socket carries JSON messages, modelled as two unions in a TypeSpec contract of their own. The socket is
-  the availability signal: no socket means `unavailable`. There is no broker.
+- **The device dials WebKVM on the home LAN.** It opens one TLS WebSocket (`wss://<link host>/device/link`) and
+  keeps it open. The socket carries JSON messages, modelled as two unions in a TypeSpec contract of their own. The
+  socket is the availability signal: no socket means `unavailable`. There is no broker.
+- **The link is LAN-only for now.** It is served by the cluster's Traefik on the node's LAN address, with a Let's
+  Encrypt certificate for a LAN host name. There is no public host and no Cloudflare edge, so the edge trust
+  question is gone. Internet and VPN access are on the roadmap.
 - **Setup uses a code in each direction.** A reset or new XIAO hosts a setup Wi-Fi network. Its setup page asks
   for the home Wi-Fi (from a scan), its password, WebKVM's link host and a one-time setup code from WebKVM's Add
   device page. The device connects with that code. Its page then shows a 6-digit confirmation code derived from a
@@ -44,6 +48,7 @@
 | Integrations | The XIAO is single-purpose: Home Assistant and everything else go through WebKVM's API, never the device. |
 | Contract | The device interface is its own contract (its own spec, namespace, output, route and credentials), kept out of the public OpenAPI document and the SPA's client. Only types that mean the same on both sides are shared. |
 | Transport | One TLS WebSocket per device, carrying message unions modelled in TypeSpec. No REST + SSE for the device. |
+| Reach | The home LAN only, for now ("just use local connection for now", 2026-12-08). Internet and VPN access come later (roadmap). |
 | Setup | Setup Wi-Fi plus a plain form (first build). A setup code goes from WebKVM to the device, and a confirmation code from the device to WebKVM. Setup Wi-Fi only after an explicit reset: there is no automatic fallback hotspot. |
 | Vision | QR provisioning, and automatic machine recognition (roadmap, Vision). |
 | Runtime config | The switch-config work stays as WebKVM's runtime configuration area, with a firmware-specific connection part per switch. |
@@ -53,15 +58,60 @@
 ## Overview
 
 ```
- XIAO (own firmware) ──wss /device/link──▶ Cloudflare edge ──tunnel──▶ WebKVM ◀── SPA, Home Assistant, scripts
-   buttons, JP1, serial TX                 (TLS ends here)             (public API /api/*, events)
+ XIAO (own firmware) ──wss /device/link──▶ Traefik on the node ──▶ WebKVM ◀── SPA, Home Assistant, scripts
+   on the home Wi-Fi                        LAN address :443         (public API /api/*, over Tailscale)
+                                            (TLS ends here)
 ```
 
-- **Device link:** `GET /device/link`, upgraded to a WebSocket. It is served on a public host that exposes that
-  path and nothing else, because the XIAO can't join the tailnet. The host goes through the Cloudflare Tunnel,
-  like Olve.Pipelines' webhook route.
-- **Public API:** unchanged in kind. It stays on the private host, and it is where switches are configured and
-  devices are set up.
+- **Device link:** `GET /device/link`, upgraded to a WebSocket, on a LAN host that exposes that path and nothing
+  else.
+- **Public API:** unchanged in kind. It stays on the Tailscale-private host, and it is where switches are
+  configured and devices are set up.
+
+### Reaching WebKVM on the LAN
+
+Found in Olve.Homelab and the cluster (2026-12-08):
+
+- **Traefik is already on the LAN.** k3s's bundled Traefik is a `LoadBalancer` Service exposed by klipper-lb
+  (`svclb-traefik`) on the node's LAN address, ports 80 (`web`) and 443 (`websecure`). Olve.Homelab adds the
+  node's Tailscale address as an external IP. LAN clients reach Traefik there and arrive SNATed by klipper-lb.
+- **There is no LAN DNS to use.** The cluster has no mDNS, and nothing in the homelab repos runs a LAN DNS server
+  (no Pi-hole, AdGuard or dnsmasq config). A XIAO resolves names through the router's DHCP-given DNS, which
+  answers from public DNS. The existing `-private` hosts resolve to the node's Tailscale address, which a XIAO
+  can't reach.
+- **Certificates come from Let's Encrypt by DNS-01** (cert-manager's `letsencrypt-prod` issuer, Cloudflare
+  solver). So a certificate can be issued for a name whatever address it points at, and the XIAO verifies it
+  with ESP-IDF's CA bundle.
+
+**The route: a LAN host in public DNS pointing at the node's LAN address.** This is one more `apps` entry in
+Olve.Homelab, the same pattern as the `-private` hosts, which publish the Tailscale address:
+
+| Field | Value |
+| --- | --- |
+| `host` | A LAN name, e.g. `webkvm-lan.ovea.pro` |
+| `externalDnsTarget` | The node's LAN address (external-dns writes the A record) |
+| `cloudflareProxied` | `false` |
+| `clusterIssuer`, `tlsSecretName` | `letsencrypt-prod`, a secret of its own |
+| `forwardAuthMiddleware` | `""`: the device link has its own auth |
+| `paths` | `[/device/link]` only; every other path 404s |
+
+- **TLS stays on.** The XIAO connects to `wss://webkvm-lan.…/device/link` and verifies Traefik's Let's Encrypt
+  certificate. No pinning, and no plain `ws://`.
+- **What could break it** (open question 3):
+  - Some routers drop public DNS answers that point at private addresses (DNS rebind protection). The check: from
+    a LAN machine, the name must resolve to the node's LAN address. If the router drops it, either allow the
+    domain in the router, or have the firmware fall back to a public resolver for the link host.
+  - The node's LAN address must be stable: a DHCP reservation or a static address.
+  - Traefik's `websecure` entry point has `readTimeout` set to 600 s in Olve.Homelab. Check on the bench that a
+    socket outlives it. If it doesn't, the device reconnects within about a second each time, and a dedicated
+    entry point without the timeout fixes it.
+- **Rejected for the LAN:**
+  - A `.local` name over mDNS: no public CA issues a certificate for it, so the XIAO would need a pinned
+    certificate.
+  - Connecting to the bare LAN address while verifying the certificate against the host name: it needs a
+    common-name override in the WebSocket client, which `esp-idf-svc` may not expose, and a name is clearer for
+    the owner.
+  - Plain `ws://`: not needed, since a verifiable certificate is available.
 
 ## Runtime configuration
 
@@ -152,11 +202,12 @@ seeing the other's. Like the OAuth device flow, the code is short-lived, attempt
     different keys, so the two sides show different codes. Because the service commits first, the attacker can't
     grind a match: one try in a million, and 3 tries cancel.
   - A random code relayed by the attacker would match while the attacker held the keys that seal the credential.
-- **Why seal the credential when the link is TLS:** the Cloudflare edge ends TLS. The edge, or anyone holding a
-  mis-issued certificate for the link host, sees what crosses the link in the clear. Sealing keeps the credential
-  out of the setup socket's plaintext there. That protection covers setup only: from then on the device presents
-  the credential at each upgrade as a bearer token, which the edge sees. Whether that is enough is open question
-  13, the trust model.
+- **Why seal the credential when the link is TLS:**
+  - With the link on the LAN, TLS ends at the cluster's own Traefik, so no third party sees the plaintext.
+    Sealing still keeps the credential out of reach of anyone holding a mis-issued certificate for the link host.
+  - It also keeps setup safe without change once internet access comes (roadmap). A third-party TLS terminator,
+    such as a Cloudflare Tunnel, would then see the plaintext.
+  - After setup, the device presents the credential at each upgrade as a bearer token over TLS.
 - **What the C3 needs:**
   - P-256 ECDH, SHA-256, HKDF and AES-256-GCM. The RustCrypto crates (`p256`, `sha2`, `hkdf`, `aes-gcm`) are
     portable and host-testable; mbedTLS in ESP-IDF is the alternative.
@@ -170,10 +221,10 @@ seeing the other's. Like the OAuth device flow, the code is short-lived, attempt
 | Question | Proposal |
 | --- | --- |
 | When is it up | Only while the device is unprovisioned (new, or after a reset), for 30 minutes after each boot. After that the device idles until the next power-up. It never starts because the home Wi-Fi was lost: a provisioned device keeps retrying its saved network. |
-| Password | **WPA3-SAE with a fixed, documented password** (`webkvm-setup`). The password only keeps passers-by out. SAE keeps the traffic private from a passive listener, even one who knows the password. It doesn't stop a look-alike network with the published password, which could collect the home Wi-Fi password typed into the plain-HTTP page. That risk is accepted because the setup network runs only after an explicit reset, for at most 30 minutes, and an attacker must be in radio range at that moment. A `reset` injected at the TLS terminator would open that window remotely (open question 13). WPA2-PSK only as a fallback if the C3's SAE SoftAP or a phone fails, because with a known WPA2 password a captured handshake decrypts the session. An open network is rejected: the page has no TLS, since no browser trusts a certificate the device makes for itself. |
-| Setup code | One-time, 40 bits, expires in 30 minutes, compared in constant time. Unknown codes answer 401, and failed upgrades are rate-limited per client address (`CF-Connecting-IP`). |
+| Password | **WPA3-SAE with a fixed, documented password** (`webkvm-setup`). The password only keeps passers-by out. SAE keeps the traffic private from a passive listener, even one who knows the password. It doesn't stop a look-alike network with the published password, which could collect the home Wi-Fi password typed into the plain-HTTP page. That risk is accepted because the setup network runs only after an explicit reset, for at most 30 minutes, and an attacker must be in radio range at that moment. WPA2-PSK only as a fallback if the C3's SAE SoftAP or a phone fails, because with a known WPA2 password a captured handshake decrypts the session. An open network is rejected: the page has no TLS, since no browser trusts a certificate the device makes for itself. |
+| Setup code | One-time, 40 bits, expires in 30 minutes, compared in constant time. Unknown codes answer 401, and failed upgrades are rate-limited service-wide (e.g. 10 a minute). LAN clients all reach the service SNATed by klipper-lb, so a per-address limit can't tell them apart. With 40 bits and 30 minutes, guessing stays out of reach either way. |
 | Confirmation code | 6 digits, 5 minutes, 3 attempts; a mismatch cancels. |
-| Credential | 256 bits, stored hashed, revocable: removing the switch or resetting the device revokes it. The device presents it as a bearer token at each upgrade (open question 13). Revoked credentials are kept as tombstones, so a device that was offline gets `reset` when it next connects. An unknown credential answers 401, and the device keeps retrying at its slowest backoff. It never goes to setup on its own. |
+| Credential | 256 bits, stored hashed, revocable: removing the switch or resetting the device revokes it. The device presents it as a bearer token at each upgrade, over TLS to the cluster's Traefik. Revoked credentials are kept as tombstones, so a device that was offline gets `reset` when it next connects. An unknown credential answers 401, and the device keeps retrying at its slowest backoff. It never goes to setup on its own. |
 | Reset | Wipes the Wi-Fi, the link host, the `deviceId` and the credential. It leaves the app, the rollback state and ESPHome's own storage alone. |
 
 ### Phones on a network with no internet
@@ -224,12 +275,12 @@ part of `openapi.json` (checked: the draft's OpenAPI document has no device type
 
 | Aspect | Design |
 | --- | --- |
-| Route | `GET /device/link`, upgraded to a WebSocket, on the public link host. Outside `/api/`: it isn't the JSON API. |
+| Route | `GET /device/link`, upgraded to a WebSocket, on the LAN link host (see [Reaching WebKVM on the LAN](#reaching-webkvm-on-the-lan)). Outside `/api/`: it isn't the JSON API. |
 | Auth at the upgrade | `Authorization: Device <credential>` (base64url), or during setup `Authorization: Setup <setup code>`. Anything else answers 401 and no socket opens. Not the JWT scheme: a device has no user. |
 | Version | The subprotocol `webkvm-device.1` (`Sec-WebSocket-Protocol`) and `protocol: 1` in `hello` / `welcome`. A service that doesn't speak the device's version closes with 4002. **`hello`, `welcome`, `firmware`, `firmware-progress` and the binary frames never change across versions**, so a device on any version can always be updated. |
 | Framing | One JSON message per text frame, told apart by `type`. Binary frames carry firmware only: a 4-byte big-endian offset, then up to 4 KiB of the image. |
 | Ids and acks | Each side numbers its messages 1, 2, 3 … per connection (`id`). An answer names what it answers (`replyTo`). A `press` is answered in-band by `pressed` once the button is released, or by `ack` with `ok: false` and a `reason`. `firmware`, `reset`, `restart`, `replay-serial` and `credential` are answered by `ack`. State, serial, log and health messages need no answer. Nothing is resent after a reconnect: a press in flight when the socket drops fails, as switch-config fails a `pressing` request, because a resent press could press twice. |
-| Liveness | WebSocket ping and pong from both sides, every 20 s, with a 10 s timeout. Missing a pong closes the socket. Cloudflare closes WebSockets idle for about 100 s, and pings count as traffic. No socket means the switch is `unavailable`. After `hello` it is `unknown` until a `state` arrives, and stays `unknown` when `readsState` is false. |
+| Liveness | WebSocket ping and pong from both sides, every 20 s, with a 10 s timeout. Missing a pong closes the socket. The pings also keep any proxy that closes idle sockets from doing so, such as Cloudflare (about 100 s) once internet access comes. No socket means the switch is `unavailable`. After `hello` it is `unknown` until a `state` arrives, and stays `unknown` when `readsState` is false. |
 | Reconnect | 1 s, doubling to 60 s, plus up to 20 % jitter. Reset to 1 s after a socket has lasted 60 s. |
 | Replacement | A new socket from the same device closes the old one (4004). |
 | Close codes | 4001 credential refused, 4002 protocol unsupported, 4003 setup cancelled, 4004 replaced. Also the standard 1000, 1001 (service stopping) and 1007 (malformed JSON). An unknown `type` is logged and ignored, for forward compatibility within a version. |
@@ -422,7 +473,7 @@ the build, after the owner approves. The device side of WebKVM waits for it; the
 | Firmware image | Built in the same pipeline run and copied into the service's image with its version and SHA-256. `updateAvailable` compares it with each device's `firmware`. |
 | Configuration | `Devices:LinkHost` (shown on the Add device page) and `Devices:SetupCodeLifetime`. Neither is secret. Device credentials are generated and stored hashed, never configured. |
 | Replicas | One. The hub is in memory, as the request queue already is. |
-| Chart and routes | The chart has no Ingress (routes live in Olve.Homelab), so nothing WebSocket-specific goes in the chart beyond a termination grace period that lets sockets close with 1001. In Olve.Homelab: a public Cloudflare Tunnel host for the link with `paths: [/device/link]` only, as the Olve.Pipelines webhook route does. Cloudflare passes WebSockets through tunnels; the 20 s pings keep the socket under its idle timeout. If the route passes through Traefik, check on beta that a socket outlives Traefik's entry point timeouts (open question 3). |
+| Chart and routes | The chart has no Ingress (routes live in Olve.Homelab), so nothing WebSocket-specific goes in the chart beyond a termination grace period that lets sockets close with 1001. In Olve.Homelab: a LAN host for the link with `paths: [/device/link]` only, its DNS record pointing at the node's LAN address, and a Let's Encrypt certificate (see [Reaching WebKVM on the LAN](#reaching-webkvm-on-the-lan)). Traefik proxies WebSockets without extra configuration. Check that a socket outlives the `websecure` `readTimeout` (open question 3). Beta gets its own LAN host the same way. |
 
 ## Firmware (Rust)
 
@@ -556,7 +607,8 @@ ESPHome's own OTA: `esphome upload --file <image> --device <host>` takes a prebu
 - With all integrations behind WebKVM's API, MQTT's strengths are unused: fan-out to many consumers and Home
   Assistant discovery.
 - Its costs stay: a broker to run and expose, and a second credential store.
-- The direct WebSocket reaches the device anywhere it has internet, through infrastructure that already exists.
+- The direct WebSocket uses infrastructure that already exists: Traefik on the LAN today. A path-scoped
+  Cloudflare Tunnel host can carry it later, when internet access comes.
 
 **What the MQTT design looked like, for the record:**
 - Mosquitto with the dynamic security plugin: a user and ACL per device, created at adoption, topics under
@@ -591,9 +643,13 @@ ESPHome's own OTA: `esphome upload --file <image> --device <host>` takes a prebu
    `docs/STANDARDS.md` with the build.
 2. **The emitter change in Olve.Utilities** (`@emitTypes`, `Root`; release 0.64.0). Recommend: approve. The device
    side waits for it.
-3. **The link host:** a separate public host with only `/device/link` behind the Cloudflare Tunnel, while the
-   API stays on the private host. Recommend: yes. Verify on beta that a socket survives an hour through every
-   hop (Cloudflare, cloudflared, Traefik if present).
+3. **The LAN link host** (decided: LAN only for now). A LAN name in public DNS pointing at the node's LAN
+   address, with a Let's Encrypt certificate and only `/device/link` routed. Check three things before building:
+   - that the home router passes the answer (no DNS rebind protection dropping it). If it drops it, allow the
+     domain in the router, or have the firmware use a public resolver for the link host;
+   - that the node's LAN address is fixed;
+   - that a socket through Traefik outlives the `websecure` entry point's 600 s `readTimeout`. Run it for an
+     hour; if it is cut, a dedicated entry point without the timeout fixes it.
 4. **Phones on the setup network:** answer captive-portal probes, as ESPHome does. Recommend: a short spike with
    one Android (mobile data on) and one iOS phone before building the page.
 5. **Setup network password:** WPA3-SAE with a documented password, WPA2 fallback. Recommend: yes. Check SoftAP
@@ -612,19 +668,13 @@ ESPHome's own OTA: `esphome upload --file <image> --device <host>` takes a prebu
 11. **The serial log in WebKVM:** the service's logs only in the first build, with an API to read it later.
     Recommend: yes.
 12. **One replica:** the hub is in memory. Recommend: stay single-replica, as today.
-13. **The trust model: is the TLS terminator (the Cloudflare edge) trusted?**
-    - **(A) Yes.** After setup, the device's credential is a bearer token the edge sees at each upgrade, like any
-      API token through the tunnel. The edge could also send `firmware` or `reset` to a device. The confirmation
-      code and the sealed credential protect setup against a rogue device holding the setup code, and against a
-      mis-issued certificate. This is what the spec draft describes.
-    - **(B) No.** The upgrade proves possession instead of sending the secret, which keeps auth at the upgrade:
-      a 401 challenge with a nonce, then a retry carrying an HMAC under the credential. `firmware` and `reset`
-      carry an HMAC under the credential too, and firmware images could be signed in the pipeline and checked on
-      the device. The cost: the service must hold each credential itself, encrypted at rest, not only its
-      SHA-256 hash. The spec's `Authorization` text and the device store change.
-    - Recommend (A) for the first build. The edge already terminates TLS for the owner's other public routes, and
-      (A) keeps the device and the service simple. Move to (B) if the device link should not depend on trusting
-      the edge.
+13. **The trust model (falls away for now).**
+    - The question was whether a third-party TLS terminator (the Cloudflare edge) is trusted with the device's
+      bearer credential and with sending `firmware` or `reset`.
+    - With the link LAN-only, TLS ends at the cluster's own Traefik, so the question doesn't arise. The spec
+      draft's bearer credential at the upgrade stands.
+    - It comes back with internet access (roadmap). The choice then is between trusting the edge, and proof of
+      possession at the upgrade (an HMAC after a 401 challenge) plus HMACs on `firmware` and `reset`.
 
 ## Sources
 

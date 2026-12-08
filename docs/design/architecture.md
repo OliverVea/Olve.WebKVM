@@ -29,4 +29,5 @@ The design and what is still open: [device-link.md](device-link.md).
 | Firmware | WebKVM's own XIAO firmware in Rust, one generic image configured at setup, replacing ESPHome; the ESPHome driver stays until then. The XIAO is single-purpose: Home Assistant and every other integration go through WebKVM's API. |
 | Device contract | Its own TypeSpec contract (namespace, compile, output, route, device credentials), out of the public OpenAPI document and the SPA's client; only the types that mean the same on both sides are shared. |
 | Transport | One TLS WebSocket per device, opened by the device, carrying message unions; no broker. |
+| Reach | The home LAN only, for now. The link is served by the cluster's Traefik on the node's LAN address, under a LAN host name with a Let's Encrypt certificate, with only `/device/link` routed. Internet and VPN access are on the roadmap. |
 | Setup | The device's setup Wi-Fi with a plain form and a one-time setup code from WebKVM, confirmed the other way by a code the device shows; setup Wi-Fi again only after an explicit reset. |
