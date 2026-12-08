@@ -110,8 +110,8 @@ cd firmware/protocol && cargo test
 
 ## Size
 
-- **The release image is 1,279,360 bytes,** 69.7% of one 1.75 MiB app slot (`0x1C0000` = 1,835,008 bytes), with
-  555,648 bytes to spare. The figure is for 2026-12-08.
+- **The release image is 1,278,432 bytes,** 69.7% of one 1.75 MiB app slot (`0x1C0000` = 1,835,008 bytes), with
+  556,576 bytes to spare. The figure is for 2026-12-08.
 - **The build doesn't check the size,** so check it after a change.
 - **Three things keep the image small:**
   - typify's pattern checks run in `protocol/src/pattern.rs`, not the `regress` engine (about 150 KB).
@@ -146,6 +146,8 @@ diode. On the carrier board, pull the LINK shunt (J3) and unplug the switch harn
    - `status` prints the boot state.
 5. **Run the setup.** Join the network with a phone (password `webkvm-setup`). The page should open by itself. If
    it doesn't, browse to `http://192.168.4.1/`. Fill in the form, then type the 6-digit code into WebKVM.
+   When the device joins the home Wi-Fi, its setup network moves to the home network's channel, so the phone may
+   drop off it for a moment; the page should pick up again.
    Check:
    - the page says "done";
    - the console shows `this image is marked valid`;
