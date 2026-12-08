@@ -109,11 +109,13 @@ impl SetupForm {
 
 /// Decodes `application/x-www-form-urlencoded`.
 pub fn parse_form(body: &str) -> Vec<(String, String)> {
-    body.split('&').filter(|p| !p.is_empty()).map(|p| {
-        let (k, v) = p.split_once('=').unwrap_or((p, ""));
-        (url_decode(k), url_decode(v))
-    })
-    .collect()
+    body.split('&')
+        .filter(|p| !p.is_empty())
+        .map(|p| {
+            let (k, v) = p.split_once('=').unwrap_or((p, ""));
+            (url_decode(k), url_decode(v))
+        })
+        .collect()
 }
 
 fn url_decode(s: &str) -> String {
@@ -123,10 +125,7 @@ fn url_decode(s: &str) -> String {
     while i < bytes.len() {
         match bytes[i] {
             b'+' => out.push(b' '),
-            b'%' if i + 2 < bytes.len()
-                && bytes[i + 1].is_ascii_hexdigit()
-                && bytes[i + 2].is_ascii_hexdigit() =>
-            {
+            b'%' if i + 2 < bytes.len() && bytes[i + 1].is_ascii_hexdigit() && bytes[i + 2].is_ascii_hexdigit() => {
                 let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).expect("two hex digits are UTF-8");
                 out.push(u8::from_str_radix(hex, 16).expect("two hex digits"));
                 i += 2;
@@ -144,12 +143,22 @@ fn url_decode(s: &str) -> String {
 pub enum Progress {
     /// Waiting for the form.
     Form,
-    JoiningWifi { ssid: String },
-    WifiFailed { message: String },
-    Connecting { host: String },
-    LinkFailed { message: String },
+    JoiningWifi {
+        ssid: String,
+    },
+    WifiFailed {
+        message: String,
+    },
+    Connecting {
+        host: String,
+    },
+    LinkFailed {
+        message: String,
+    },
     /// The owner types this code into WebKVM.
-    Confirm { code: String },
+    Confirm {
+        code: String,
+    },
     Done,
     /// WebKVM cancelled the setup (4003); a new setup code is needed.
     Cancelled,
@@ -208,11 +217,10 @@ mod tests {
             }
         );
         assert!(SetupForm::from_pairs(parse_form("ssid=a&host=h&code=")).is_err());
-        assert_eq!(parse_form("a=%E2%9C%93&b=%zz&c=%4"), vec![
-            ("a".into(), "✓".into()),
-            ("b".into(), "%zz".into()),
-            ("c".into(), "%4".into()),
-        ]);
+        assert_eq!(
+            parse_form("a=%E2%9C%93&b=%zz&c=%4"),
+            vec![("a".into(), "✓".into()), ("b".into(), "%zz".into()), ("c".into(), "%4".into()),]
+        );
     }
 
     #[test]

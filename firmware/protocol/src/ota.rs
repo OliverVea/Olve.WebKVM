@@ -224,7 +224,10 @@ mod tests {
         assert!(check_offer("0.2.0", 1_245_184, sha, "0.1.0", slot, None).is_ok());
         assert_eq!(check_offer("0.1.0", 10, sha, "0.1.0", slot, None).unwrap_err(), "already running 0.1.0");
         assert!(check_offer("0.2.0", slot + 1, sha, "0.1.0", slot, None).unwrap_err().contains("bigger"));
-        assert_eq!(check_offer("0.2.0", 10, sha, "0.1.0", slot, Some("a press is in progress")).unwrap_err(), "a press is in progress");
+        assert_eq!(
+            check_offer("0.2.0", 10, sha, "0.1.0", slot, Some("a press is in progress")).unwrap_err(),
+            "a press is in progress"
+        );
         assert!(check_offer("0.2.0", 10, "abc", "0.1.0", slot, None).is_err());
         assert!(check_offer("0.2.0", 0, sha, "0.1.0", slot, None).is_err());
     }

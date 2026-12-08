@@ -69,15 +69,25 @@ pub enum Action {
     /// Close the socket; the string is for the log.
     Close(String),
     /// The service accepted `hello`: a trial image marks itself valid.
-    Welcomed { setup: bool },
+    Welcomed {
+        setup: bool,
+    },
     /// The socket now speaks for a set-up device: send `state`, then serial, log and health as they come.
     Adopted,
     /// Press an input. Answer with [`Session::pressed`] once released, or [`Session::ack`] false when busy.
-    Press { reply_to: u32, input: u8 },
+    Press {
+        reply_to: u32,
+        input: u8,
+    },
     /// Send the replay batches through [`Session::serial`] (the `ack` is already queued).
     ReplaySerial,
     /// Check the offer ([`crate::ota::check_offer`]) and answer with [`Session::ack`].
-    Firmware { reply_to: u32, version: String, size: u32, sha256: String },
+    Firmware {
+        reply_to: u32,
+        version: String,
+        size: u32,
+        sha256: String,
+    },
     /// After the queued `ack` is out: wipe the provisioning and restart into setup.
     ResetToSetup,
     /// After the queued `ack` is out: restart.
@@ -85,7 +95,11 @@ pub enum Action {
     /// Setup: show the confirmation code on the setup page.
     ShowCode(String),
     /// Setup: store the credential with its device id, then call [`Session::credential_stored`].
-    StoreCredential { reply_to: u32, device_id: String, credential: [u8; crypto::CREDENTIAL_LEN] },
+    StoreCredential {
+        reply_to: u32,
+        device_id: String,
+        credential: [u8; crypto::CREDENTIAL_LEN],
+    },
     /// A message that was unknown, malformed or unexpected, logged and ignored.
     Ignored(String),
 }
@@ -110,7 +124,8 @@ pub struct Session {
 impl Session {
     /// A session for a new socket, and the `hello` to send first.
     pub fn new(info: &DeviceInfo, uptime_seconds: u32, setup_socket: bool) -> (Self, DeviceMessage) {
-        let mut s = Self { next_id: 0, hello_id: 0, setup_socket, safe_mode: info.safe_mode, phase: Phase::AwaitWelcome };
+        let mut s =
+            Self { next_id: 0, hello_id: 0, setup_socket, safe_mode: info.safe_mode, phase: Phase::AwaitWelcome };
         s.hello_id = s.take_id();
         let hello = DeviceMessage::Hello {
             id: MessageId(s.hello_id),
@@ -197,7 +212,10 @@ impl Session {
             return vec![Action::Close(format!("welcome answers {reply_to}, not hello {}", self.hello_id))];
         }
         if protocol != crate::PROTOCOL {
-            return vec![Action::Close(format!("the service speaks protocol {protocol}, this firmware {}", crate::PROTOCOL))];
+            return vec![Action::Close(format!(
+                "the service speaks protocol {protocol}, this firmware {}",
+                crate::PROTOCOL
+            ))];
         }
         if setup != self.setup_socket {
             return vec![Action::Close(format!("welcome says setup: {setup} on a {} socket", self.socket_kind()))];
@@ -212,7 +230,11 @@ impl Session {
     }
 
     fn socket_kind(&self) -> &'static str {
-        if self.setup_socket { "setup" } else { "device" }
+        if self.setup_socket {
+            "setup"
+        } else {
+            "device"
+        }
     }
 
     /// `None` when presses, state and the serial log may run.
@@ -273,7 +295,8 @@ impl Session {
         if reply_to != *key_id {
             return vec![Action::Close(format!("setup-reveal answers {reply_to}, not setup-key {key_id}"))];
         }
-        let (Ok(ps), Ok(ns)) = (crypto::from_b64url(public_key, "publicKey"), crypto::from_b64url(nonce, "nonce")) else {
+        let (Ok(ps), Ok(ns)) = (crypto::from_b64url(public_key, "publicKey"), crypto::from_b64url(nonce, "nonce"))
+        else {
             return vec![Action::Close("setup-reveal is not base64url".into())];
         };
         match exchange.finish(commitment, &ps, &ns) {
@@ -316,7 +339,12 @@ impl Session {
     }
 
     pub fn ack_msg(&mut self, reply_to: u32, ok: bool, reason: Option<&str>) -> DeviceMessage {
-        DeviceMessage::Ack { id: MessageId(self.take_id()), reply_to: MessageId(reply_to), ok, reason: reason.map(str::to_string) }
+        DeviceMessage::Ack {
+            id: MessageId(self.take_id()),
+            reply_to: MessageId(reply_to),
+            ok,
+            reason: reason.map(str::to_string),
+        }
     }
 
     pub fn pressed(&mut self, reply_to: u32, input: u8) -> DeviceMessage {
@@ -334,7 +362,10 @@ impl Session {
             boot_id: m::BootId::try_from(boot_id.to_string()).expect("a boot id is 4 lower-case hex digits"),
             lines: lines
                 .into_iter()
-                .map(|l| m::SerialLine { seq: l.seq, text: m::SerialLineText::try_from(l.text).expect("at most 203 characters") })
+                .map(|l| m::SerialLine {
+                    seq: l.seq,
+                    text: m::SerialLineText::try_from(l.text).expect("at most 203 characters"),
+                })
                 .collect(),
             replay,
         }
@@ -344,12 +375,36 @@ impl Session {
         DeviceMessage::Log { id: MessageId(self.take_id()), lines }
     }
 
-    pub fn health(&mut self, rssi: i32, free_heap_bytes: u32, chip_temperature_celsius: f64, uptime_seconds: u32) -> DeviceMessage {
-        DeviceMessage::Health { id: MessageId(self.take_id()), rssi, free_heap_bytes, chip_temperature_celsius, uptime_seconds }
+    pub fn health(
+        &mut self,
+        rssi: i32,
+        free_heap_bytes: u32,
+        chip_temperature_celsius: f64,
+        uptime_seconds: u32,
+    ) -> DeviceMessage {
+        DeviceMessage::Health {
+            id: MessageId(self.take_id()),
+            rssi,
+            free_heap_bytes,
+            chip_temperature_celsius,
+            uptime_seconds,
+        }
     }
 
-    pub fn firmware_progress(&mut self, reply_to: u32, phase: m::FirmwarePhase, received_bytes: u32, reason: Option<String>) -> DeviceMessage {
-        DeviceMessage::FirmwareProgress { id: MessageId(self.take_id()), reply_to: MessageId(reply_to), phase, received_bytes, reason }
+    pub fn firmware_progress(
+        &mut self,
+        reply_to: u32,
+        phase: m::FirmwarePhase,
+        received_bytes: u32,
+        reason: Option<String>,
+    ) -> DeviceMessage {
+        DeviceMessage::FirmwareProgress {
+            id: MessageId(self.take_id()),
+            reply_to: MessageId(reply_to),
+            phase,
+            received_bytes,
+            reason,
+        }
     }
 }
 
@@ -461,7 +516,10 @@ mod tests {
         assert!(matches!(s.on_text(r#"{"type":"dance","id":3}"#, &mut no_random)[..], [Action::Ignored(_)]));
         assert!(matches!(s.on_text(r#"{"type":"press","id":3}"#, &mut no_random)[..], [Action::Ignored(_)]));
         assert!(matches!(s.on_text("not json", &mut no_random)[..], [Action::Ignored(_)]));
-        assert!(matches!(s.on_text(r#"{"type":"press","id":4,"input":2,"later":true}"#, &mut no_random)[..], [Action::Press { .. }]));
+        assert!(matches!(
+            s.on_text(r#"{"type":"press","id":4,"input":2,"later":true}"#, &mut no_random)[..],
+            [Action::Press { .. }]
+        ));
     }
 
     #[test]
@@ -487,7 +545,9 @@ mod tests {
             serde_json::to_value(s.state(Jp1State::On(2))).unwrap(),
             serde_json::json!({"type":"state","id":3,"power":"on","input":2})
         );
-        let v = serde_json::to_value(s.serial("3fa9", vec![Line { seq: 41, text: "Routing Change Port1".into() }], false)).unwrap();
+        let v =
+            serde_json::to_value(s.serial("3fa9", vec![Line { seq: 41, text: "Routing Change Port1".into() }], false))
+                .unwrap();
         assert_eq!(v["lines"][0]["seq"], 41);
         assert_eq!(v["bootId"], "3fa9");
     }

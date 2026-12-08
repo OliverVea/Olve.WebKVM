@@ -96,7 +96,8 @@ fn every_service_example_round_trips_and_every_variant_has_one() {
 #[test]
 fn the_hand_written_close_codes_match_the_schema() {
     let bundle = read(&repo().join("artifacts/device/device-link.json"));
-    let codes: Vec<u64> = bundle["$defs"]["CloseCode"]["enum"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap()).collect();
+    let codes: Vec<u64> =
+        bundle["$defs"]["CloseCode"]["enum"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap()).collect();
     let ours: Vec<u64> = webkvm_protocol::close_code::ALL.iter().map(|&c| c as u64).collect();
     assert_eq!(codes, ours);
 }
@@ -112,9 +113,11 @@ fn the_setup_vector_reproduces() {
     let nd = hex(&s("deviceNonce"));
     let ns = hex(&s("serviceNonce"));
 
-    let device = DeviceExchange::new(hex(&s("devicePrivateKey")).try_into().unwrap(), nd.clone().try_into().unwrap()).unwrap();
+    let device =
+        DeviceExchange::new(hex(&s("devicePrivateKey")).try_into().unwrap(), nd.clone().try_into().unwrap()).unwrap();
     assert_eq!(device.public_key().to_vec(), pd, "the device's public key");
-    let service = DeviceExchange::new(hex(&s("servicePrivateKey")).try_into().unwrap(), ns.clone().try_into().unwrap()).unwrap();
+    let service =
+        DeviceExchange::new(hex(&s("servicePrivateKey")).try_into().unwrap(), ns.clone().try_into().unwrap()).unwrap();
     assert_eq!(service.public_key().to_vec(), ps, "the service's public key");
 
     assert_eq!(crypto::commitment(&ps, &ns).to_vec(), hex(&val("commitment")));
@@ -127,7 +130,12 @@ fn the_setup_vector_reproduces() {
     assert_eq!(agreed.sealing_key().to_vec(), hex(&val("sealingKey")));
 
     let credential = hex(&s("credential"));
-    let sealed = crypto::seal_credential(agreed.sealing_key(), &s("deviceId"), &hex(&s("gcmNonce")).try_into().unwrap(), &credential);
+    let sealed = crypto::seal_credential(
+        agreed.sealing_key(),
+        &s("deviceId"),
+        &hex(&s("gcmNonce")).try_into().unwrap(),
+        &credential,
+    );
     assert_eq!(sealed, hex(&val("sealed")));
     assert_eq!(agreed.open_credential(&s("deviceId"), &sealed).unwrap().to_vec(), credential);
     assert_eq!(crypto::credential_header(&credential), s("credentialHeader"));
@@ -145,7 +153,8 @@ fn the_setup_vector_reproduces() {
 #[test]
 fn the_setup_examples_are_one_conversation_the_session_reproduces() {
     let v = read(&examples().join("setup-vector.json"));
-    let mut randomness = vec![hex(v["devicePrivateKey"].as_str().unwrap()), hex(v["deviceNonce"].as_str().unwrap())].into_iter();
+    let mut randomness =
+        vec![hex(v["devicePrivateKey"].as_str().unwrap()), hex(v["deviceNonce"].as_str().unwrap())].into_iter();
     let mut random = |buf: &mut [u8]| buf.copy_from_slice(&randomness.next().expect("two draws"));
 
     let info = DeviceInfo {
@@ -187,7 +196,8 @@ fn the_setup_examples_are_one_conversation_the_session_reproduces() {
 #[test]
 fn a_reveal_that_breaks_the_commitment_closes_the_socket() {
     let v = read(&examples().join("setup-vector.json"));
-    let mut randomness = vec![hex(v["devicePrivateKey"].as_str().unwrap()), hex(v["deviceNonce"].as_str().unwrap())].into_iter();
+    let mut randomness =
+        vec![hex(v["devicePrivateKey"].as_str().unwrap()), hex(v["deviceNonce"].as_str().unwrap())].into_iter();
     let mut random = |buf: &mut [u8]| buf.copy_from_slice(&randomness.next().unwrap());
     let info = DeviceInfo {
         firmware: "0.1.0".into(),

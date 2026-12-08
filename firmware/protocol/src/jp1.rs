@@ -257,7 +257,8 @@ mod tests {
 
     #[test]
     fn a_completed_strobe_shows_the_input_without_waiting() {
-        let c = run(0, &[(0, l(true, false, false)), (500, l(false, false, true)), (1_500, l(true, false, true))], 5_000);
+        let c =
+            run(0, &[(0, l(true, false, false)), (500, l(false, false, true)), (1_500, l(true, false, true))], 5_000);
         assert_eq!(states(&c), vec![On(2)]);
         assert!((1_600..1_900).contains(&c[0].0), "{c:?}");
     }
@@ -271,7 +272,8 @@ mod tests {
 
     #[test]
     fn a_switch_never_shows_the_bits_while_sw_is_low() {
-        let c = run(0, &[(0, l(true, false, false)), (4_000, l(false, true, true)), (5_000, l(true, true, true))], 8_000);
+        let c =
+            run(0, &[(0, l(true, false, false)), (4_000, l(false, true, true)), (5_000, l(true, true, true))], 8_000);
         assert_eq!(states(&c), vec![On(1), On(4)]);
         assert!(c[1].0 >= 5_100);
     }
@@ -280,7 +282,12 @@ mod tests {
     fn power_on_starts_then_follows_the_first_strobe() {
         let c = run(
             0,
-            &[(0, l(false, false, false)), (5_000, l(true, false, false)), (5_500, l(false, false, true)), (6_600, l(true, false, true))],
+            &[
+                (0, l(false, false, false)),
+                (5_000, l(true, false, false)),
+                (5_500, l(false, false, true)),
+                (6_600, l(true, false, true)),
+            ],
             9_000,
         );
         assert_eq!(states(&c), vec![Off, Starting, On(2)]);

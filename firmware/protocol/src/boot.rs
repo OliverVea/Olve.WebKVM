@@ -60,7 +60,10 @@ pub struct Stored {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     StorePowerUps(u8),
-    StoreCrashes { crashes: u8, armed: bool },
+    StoreCrashes {
+        crashes: u8,
+        armed: bool,
+    },
     /// The fifth short power-up: wipe the provisioning and start over in setup.
     ResetToSetup,
 }
@@ -197,7 +200,8 @@ mod tests {
 
     #[test]
     fn any_other_reset_reason_clears_the_count() {
-        for reason in [ResetKind::Brownout, ResetKind::Software, ResetKind::Watchdog, ResetKind::Panic, ResetKind::Other]
+        for reason in
+            [ResetKind::Brownout, ResetKind::Software, ResetKind::Watchdog, ResetKind::Panic, ResetKind::Other]
         {
             let mut flash = Stored::default();
             for _ in 0..4 {
