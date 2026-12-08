@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The device contract's messages (src/spec/device/), generated: what /device/link reads and writes. Its own
+       project because a project compiles one contract; the packages live in src/spec/ (Root). -->
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <TypeSpecContract Include="../../spec/device/main.tsp" Root="../../spec/" GeneratedDir="../../../artifacts/device-generated/" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Olve.Results" />
+    <PackageReference Include="Olve.TypeSpec" />
+    <PackageReference Include="Olve.Validation" />
+  </ItemGroup>
+
+</Project>

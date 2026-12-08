@@ -58,7 +58,7 @@ public sealed class SwitchRequestTests : IDisposable
 
     private async Task<Contract.SwitchesRequestResponse> Request(int input, Id<KvmSwitch>? switchId = null)
     {
-        var handler = new RequestSwitchInputHandler(_switches, new SwitchService(_switches, _store), _reconnects, _queue, _time);
+        var handler = new RequestSwitchInputHandler(_switches, new SwitchService(_switches, _store, TestDevices.Views(new([]))), _reconnects, _queue, _time);
         return await handler.HandleAsync(
             new Contract.SwitchesRequestRequest(switchId ?? Kvm.Id, new Contract.SwitchInput { Input = input }),
             CancellationToken.None);
@@ -313,13 +313,13 @@ public sealed class SwitchRequestTests : IDisposable
         await Accepted(2);
         await _driver.PressStarted.Task;
         await Accepted(3);
-        var moved = Kvm with { Name = "Moved", Address = new Uri("http://kvm-1b.invalid") };
+        var moved = Kvm with { Name = "Moved", Connection = new EspHomeConnection(new Uri("http://kvm-1b.invalid")) };
 
         _switches.Set(moved);
         _driver.Gate.SetResult();
         await _queue.IdleAsync(Kvm.Id);
 
-        await Assert.That(_driver.Pressed.Select(s => s.Address.Host)).IsEquivalentTo(
+        await Assert.That(_driver.Pressed.Select(s => TestSwitches.AddressOf(s).Host)).IsEquivalentTo(
             ["kvm-1.invalid", "kvm-1b.invalid"],
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }

@@ -1,8 +1,8 @@
-using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Olve.Utilities.AsyncOnStartup;
 using Olve.Utilities.Ids;
 using Olve.Utilities.Stores;
+using Olve.WebKVM.Devices;
 using Olve.WebKVM.Drivers;
 using Olve.WebKVM.Requests;
 using Olve.WebKVM.Stores;
@@ -13,9 +13,12 @@ public static class KvmServices
 {
     private const string SnapshotKey = "switches.json";
 
+    private const string EspHomeDriver = "esphome";
+
     /// <summary>
-    /// The driver <c>Kvm:Driver</c> names, the switch store (persisted) and the catalog that writes it, the monitor
-    /// that keeps the switches' observed state and the request queue.
+    /// The drivers (ESPHome switches through the one <c>Kvm:Driver</c> names, device switches through
+    /// <see cref="DeviceKvmDriver"/>), the switch store (persisted) and the catalog that writes it, the monitor that keeps
+    /// the switches' observed state and the request queue. Needs <see cref="DeviceServices.AddDeviceServices"/>.
     /// </summary>
     public static void AddKvmServices(this IServiceCollection services, IConfiguration configuration, StorageMode storage)
     {
@@ -39,7 +42,7 @@ public static class KvmServices
 
         if (settings.EspHome is { } credentials)
         {
-            services.AddSingleton<IKvmDriver>(provider => new EspHomeKvmDriver(
+            services.AddKeyedSingleton<IKvmDriver>(EspHomeDriver, (provider, _) => new EspHomeKvmDriver(
                 credentials,
                 EspHomeKvmDriver.CreateHandler(),
                 provider.GetRequiredService<TimeProvider>(),
@@ -47,13 +50,17 @@ public static class KvmServices
         }
         else
         {
-            services.AddSingleton<IKvmDriver, InMemoryKvmDriver>();
+            services.AddKeyedSingleton<IKvmDriver, InMemoryKvmDriver>(EspHomeDriver);
         }
+
+        services.AddSingleton<IKvmDriver>(provider => new RoutingKvmDriver(
+            provider.GetRequiredKeyedService<IKvmDriver>(EspHomeDriver),
+            provider.GetRequiredService<DeviceKvmDriver>()));
 
         services.AddEntityStorePersistence<KvmSwitch>(
             key: SnapshotKey,
-            serialize: switches => JsonSerializer.SerializeToUtf8Bytes(switches, AppJsonContext.Default.IReadOnlyListKvmSwitch),
-            deserialize: bytes => JsonSerializer.Deserialize(bytes, AppJsonContext.Default.IReadOnlyListKvmSwitch),
+            serialize: SwitchSnapshots.Write,
+            deserialize: SwitchSnapshots.Read,
             mode: storage);
     }
 }

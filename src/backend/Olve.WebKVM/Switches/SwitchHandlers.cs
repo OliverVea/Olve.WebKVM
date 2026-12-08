@@ -4,6 +4,7 @@ using Olve.TypeSpec;
 using Olve.Utilities.Ids;
 using Olve.Utilities.Stores;
 using Olve.WebKVM.Configuration;
+using Olve.WebKVM.Devices;
 using Olve.WebKVM.Drivers;
 
 namespace Olve.WebKVM.Switches;
@@ -18,8 +19,19 @@ internal static partial class SwitchMapping
         Key = reading.Switch.Key,
         Name = reading.Switch.Name,
         InputCount = reading.Switch.InputCount,
-        Address = reading.Switch.Address.OriginalString,
         ReadsState = reading.Switch.ReadsState,
+        Connection = reading.Switch.Connection switch
+        {
+            EspHomeConnection espHome => new Contract.EspHomeConnection { Address = espHome.Address.OriginalString },
+            DeviceConnection device => new Contract.DeviceConnection
+            {
+                DeviceId = device.DeviceId.Value.Value,
+                Firmware = reading.Device?.Firmware ?? string.Empty,
+                UpdateAvailable = reading.Device?.UpdateAvailable,
+                NeedsSetup = reading.Device?.NeedsSetup ?? true,
+            },
+            _ => throw new InvalidOperationException($"Switch '{reading.Switch.Key}' has a connection of an unknown kind."),
+        },
         State = !reading.Connected
             ? Contract.SwitchState.Unavailable
             : reading.State?.Power switch
@@ -33,33 +45,74 @@ internal static partial class SwitchMapping
     };
 
     /// <summary>
-    /// The switch the settings describe, under <paramref name="id"/>. Checks what the contract states but its generated
+    /// The ESPHome switch <c>POST</c> adds, under <paramref name="id"/>. Checks what the contract states but its generated
     /// validator, which has already run, doesn't: the key's and the address's patterns.
     /// </summary>
-    public static Result<KvmSwitch> ToSwitch(this Contract.SwitchSettings settings, Id<KvmSwitch> id)
+    public static Result<KvmSwitch> ToSwitch(this Contract.NewSwitch added, Id<KvmSwitch> id)
     {
+        Uri? address = null;
+        var checks = Result.Concat([CheckKey(added.Key), CheckAddress(added.Connection, out address)]);
+        if (checks.TryPickProblems(out var problems))
+        {
+            return problems;
+        }
+
+        return new KvmSwitch(id, added.Key, added.Name, added.InputCount, new EspHomeConnection(address!), added.ReadsState);
+    }
+
+    /// <summary>
+    /// <paramref name="current"/> with <c>PUT</c>'s settings: an ESPHome switch takes a new address when
+    /// <c>connection</c> is given and keeps its own otherwise; a device switch takes no <c>connection</c>.
+    /// </summary>
+    public static Result<KvmSwitch> Apply(this Contract.SwitchSettings settings, KvmSwitch current)
+    {
+        var connection = current.Connection;
         Uri? address = null;
         var checks = Result.Concat(
         [
-            KeyPattern().IsMatch(settings.Key)
-                ? Result.Success()
-                : new ResultProblem("'key' must be lowercase letters, digits and dashes, starting with a letter or digit, at most 40 characters."),
-            AddressPattern().IsMatch(settings.Address) && Uri.TryCreate(settings.Address, UriKind.Absolute, out address)
-                ? Result.Success()
-                : new ResultProblem("'address' must be an http or https URL with a host and an optional port only, e.g. http://192.0.2.10."),
+            CheckKey(settings.Key),
+            settings.Connection is null ? Result.Success()
+            : current.Connection is DeviceConnection
+                ? new ResultProblem("Switch '{0}' is a device switch: its 'connection' comes from device setup and can't be set.", current.Key)
+                : CheckAddress(settings.Connection, out address),
         ]);
         if (checks.TryPickProblems(out var problems))
         {
             return problems;
         }
 
-        return new KvmSwitch(id, settings.Key, settings.Name, settings.InputCount, address!, settings.ReadsState);
+        if (address is not null)
+        {
+            connection = new EspHomeConnection(address);
+        }
+
+        return current with
+        {
+            Key = settings.Key,
+            Name = settings.Name,
+            InputCount = settings.InputCount,
+            ReadsState = settings.ReadsState,
+            Connection = connection,
+        };
     }
+
+    public static Result CheckKey(string key) =>
+        KeyPattern().IsMatch(key)
+            ? Result.Success()
+            : new ResultProblem("'key' must be lowercase letters, digits and dashes, starting with a letter or digit, at most 40 characters.");
 
     public static IReadOnlyList<Contract.Problem> NotFound(Id<KvmSwitch> id)
     {
         ResultProblem[] problems = [SwitchCatalog.NotFound(id)];
         return problems.ToContract();
+    }
+
+    private static Result CheckAddress(Contract.EspHomeConnection connection, out Uri? address)
+    {
+        address = null;
+        return AddressPattern().IsMatch(connection.Address) && Uri.TryCreate(connection.Address, UriKind.Absolute, out address)
+            ? Result.Success()
+            : new ResultProblem("'connection.address' must be an http or https URL with a host and an optional port only, e.g. http://192.0.2.10.");
     }
 
     [GeneratedRegex("^[a-z0-9][a-z0-9-]{0,39}$")]
@@ -93,9 +146,9 @@ public sealed class CreateSwitchHandler(SwitchCatalog catalog, SwitchService swi
     public Task<Contract.SwitchesCreateResponse> HandleAsync(Contract.SwitchesCreateRequest request, CancellationToken cancellationToken) =>
         Task.FromResult(replays.Answer(request.IdempotencyKey, () => Create(request.Body)));
 
-    private Contract.SwitchesCreateResponse Create(Contract.SwitchSettings settings)
+    private Contract.SwitchesCreateResponse Create(Contract.NewSwitch body)
     {
-        if (settings.ToSwitch(Id.New<KvmSwitch>()).TryPickProblems(out var invalid, out var kvmSwitch))
+        if (body.ToSwitch(Id.New<KvmSwitch>()).TryPickProblems(out var invalid, out var kvmSwitch))
         {
             return new Contract.SwitchesCreateResponse.BadRequest(invalid.ToContract());
         }
@@ -120,15 +173,17 @@ public sealed class UpdateSwitchHandler(SwitchCatalog catalog, SwitchService swi
 
     private Contract.SwitchesUpdateResponse Update(Contract.SwitchesUpdateRequest request)
     {
-        if (request.Body.ToSwitch(request.Id).TryPickProblems(out var invalid, out var kvmSwitch))
+        var invalid = false;
+        var changed = catalog.Change(request.Id, current =>
         {
-            return new Contract.SwitchesUpdateResponse.BadRequest(invalid.ToContract());
-        }
-
-        if (catalog.Replace(kvmSwitch).TryPickProblems(out var problems, out var replaced))
+            var applied = request.Body.Apply(current);
+            invalid = applied.TryPickProblems(out _, out _);
+            return applied;
+        });
+        if (changed.TryPickProblems(out var problems, out var replaced))
         {
-            return problems.TryPickProblem<NotFoundProblem>(out _)
-                ? new Contract.SwitchesUpdateResponse.NotFound(problems.ToContract())
+            return invalid ? new Contract.SwitchesUpdateResponse.BadRequest(problems.ToContract())
+                : problems.TryPickProblem<NotFoundProblem>(out _) ? new Contract.SwitchesUpdateResponse.NotFound(problems.ToContract())
                 : new Contract.SwitchesUpdateResponse.Conflict(problems.ToContract());
         }
 
@@ -136,12 +191,22 @@ public sealed class UpdateSwitchHandler(SwitchCatalog catalog, SwitchService swi
     }
 }
 
-/// <summary>Removes a switch: 204, or 404 when there is none (a repeat included).</summary>
+/// <summary>Removes a switch: 204, or 404 when there is none (a repeat included). A device switch's device is revoked.</summary>
 [OperationHandler]
-public sealed class DeleteSwitchHandler(SwitchCatalog catalog) : Contract.ISwitchesDeleteHandler
+public sealed class DeleteSwitchHandler(SwitchCatalog catalog, DeviceHub devices) : Contract.ISwitchesDeleteHandler
 {
-    public Task<Contract.SwitchesDeleteResponse> HandleAsync(Contract.SwitchesDeleteRequest request, CancellationToken cancellationToken) =>
-        Task.FromResult<Contract.SwitchesDeleteResponse>(catalog.Remove(request.Id).TryPickProblems(out var problems)
-            ? new Contract.SwitchesDeleteResponse.NotFound(problems.ToContract())
-            : new Contract.SwitchesDeleteResponse.NoContent());
+    public Task<Contract.SwitchesDeleteResponse> HandleAsync(Contract.SwitchesDeleteRequest request, CancellationToken cancellationToken)
+    {
+        if (catalog.Remove(request.Id).TryPickProblems(out var problems, out var removed))
+        {
+            return Task.FromResult<Contract.SwitchesDeleteResponse>(new Contract.SwitchesDeleteResponse.NotFound(problems.ToContract()));
+        }
+
+        if (removed.Connection is DeviceConnection connection)
+        {
+            devices.Revoke(connection.DeviceId);
+        }
+
+        return Task.FromResult<Contract.SwitchesDeleteResponse>(new Contract.SwitchesDeleteResponse.NoContent());
+    }
 }

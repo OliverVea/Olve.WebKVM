@@ -4,6 +4,7 @@ using Microsoft.Extensions.Time.Testing;
 using Olve.TypeSpec;
 using Olve.Utilities.Ids;
 using Olve.Utilities.Stores;
+using Olve.WebKVM.Devices;
 using Olve.WebKVM.Drivers;
 using Olve.WebKVM.Requests;
 using Olve.WebKVM.Streaming;
@@ -19,6 +20,8 @@ public sealed class ChangeEventRegistrationTests : IDisposable
 
     private readonly EntityStore<SwitchObservation, Id<KvmSwitch>> _observations = new([]);
     private readonly EntityStore<SwitchRequest> _requests = new([]);
+    private readonly EntityStore<Device> _devices = new([]);
+    private readonly EntityStore<DeviceSetup> _setups = new([]);
     private readonly ChangeBroadcaster _broadcaster = new(new FakeTimeProvider(), NullLogger<ChangeBroadcaster>.Instance);
     private readonly ChangeSubscription _subscription;
     private readonly FakeTimeProvider _time = new();
@@ -27,7 +30,8 @@ public sealed class ChangeEventRegistrationTests : IDisposable
 
     public ChangeEventRegistrationTests()
     {
-        _ = new ChangeEventRegistration(_switches, _observations, _requests, _broadcaster).OnStartupAsync(CancellationToken.None);
+        var readings = new SwitchService(_switches, _observations, TestDevices.Views(_devices));
+        _ = new ChangeEventRegistration(_switches, _observations, _requests, _devices, _setups, readings, _broadcaster).OnStartupAsync(CancellationToken.None);
         _subscription = _broadcaster.Subscribe(null);
     }
 
@@ -83,7 +87,7 @@ public sealed class ChangeEventRegistrationTests : IDisposable
         await Assert.That(events[0].Id).IsEqualTo(Kvm.Id);
         await Assert.That(events[0].Name).IsEqualTo("HDMI KVM 1");
         await Assert.That(events[0].InputCount).IsEqualTo(4);
-        await Assert.That(events[0].Address).IsEqualTo("http://kvm-1.invalid");
+        await Assert.That(((Contract.EspHomeConnection)events[0].Connection).Address).IsEqualTo("http://kvm-1.invalid");
         await Assert.That(events[0].ReadsState).IsTrue();
         await Assert.That(events[0].State).IsEqualTo(Contract.SwitchState.On);
         await Assert.That(events[0].ActiveInput).IsEqualTo(2);
@@ -113,9 +117,9 @@ public sealed class ChangeEventRegistrationTests : IDisposable
         Drain();
 
         _switches.Set(Kvm with { Name = "Renamed" });
-        _switches.Set(Kvm with { Name = "Renamed", Address = new Uri("http://kvm-1b.invalid") });
+        _switches.Set(Kvm with { Name = "Renamed", Connection = new EspHomeConnection(new Uri("http://kvm-1b.invalid")) });
 
-        await Assert.That(Drain().Cast<Contract.SwitchStateEvent>().Select(e => $"{e.Name} {e.Address} {e.State} {e.ActiveInput}")).IsEquivalentTo(
+        await Assert.That(Drain().Cast<Contract.SwitchStateEvent>().Select(e => $"{e.Name} {((Contract.EspHomeConnection)e.Connection).Address} {e.State} {e.ActiveInput}")).IsEquivalentTo(
             ["Renamed http://kvm-1.invalid On 2", "Renamed http://kvm-1b.invalid Unavailable "],
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }

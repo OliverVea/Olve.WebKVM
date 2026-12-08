@@ -19,7 +19,7 @@ public sealed class TestSwitch(HttpClient client, SwitchBody created) : IAsyncDi
     public static string NewKey() => ApiTarget.TestSwitchKeyPrefix + Guid.NewGuid().ToString("N")[..12];
 
     public static object Settings(string key, string name = "API test switch", int inputCount = 4, bool readsState = true) =>
-        new { key, name, inputCount, address = $"http://{key}.invalid", readsState };
+        new { key, name, inputCount, connection = new { address = $"http://{key}.invalid" }, readsState };
 
     public static async Task<TestSwitch> CreateAsync(HttpClient client, bool readsState = true)
     {

@@ -1,4 +1,5 @@
 using System.Net.Http.Headers;
+using System.Net.WebSockets;
 using TUnit.Core.Interfaces;
 
 namespace Olve.WebKVM.ApiTests;
@@ -23,6 +24,10 @@ public sealed class ApiTarget : IAsyncInitializer, IAsyncDisposable
     public const string AudienceVariable = "API_AUDIENCE";
     public const string TokenVariable = "API_TOKEN";
     public const string MayPressVariable = "API_MAY_PRESS";
+    public const string FakeDevicesVariable = "API_FAKE_DEVICES";
+
+    /// <summary>The device link's subprotocol.</summary>
+    public const string DeviceSubProtocol = "webkvm-device.1";
 
     /// <summary>The key prefix of the switches the tests create (<see cref="TestSwitch"/>) and delete again.</summary>
     public const string TestSwitchKeyPrefix = "apitest-";
@@ -40,6 +45,12 @@ public sealed class ApiTarget : IAsyncInitializer, IAsyncDisposable
     /// <c>API_MAY_PRESS=1</c> because it drives no hardware (the InMemory driver, as <c>tools/api-image.sh</c> runs it).
     /// </summary>
     public bool MayPress => IsInProcess || Environment.GetEnvironmentVariable(MayPressVariable) == "1";
+
+    /// <summary>
+    /// Whether tests may set up fake devices (<see cref="FakeDevice"/>) on the device link: in process, or when the target
+    /// opts in with <c>API_FAKE_DEVICES=1</c> (<c>tools/api-image.sh</c>). A setup and its switch exist only for the test.
+    /// </summary>
+    public bool FakeDevices => IsInProcess || Environment.GetEnvironmentVariable(FakeDevicesVariable) == "1";
 
     /// <summary>The token settings, or null in base-URL mode when the environment doesn't provide them.</summary>
     public TestTokens? Tokens { get; } = Environment.GetEnvironmentVariable(BaseUrlVariable) is { Length: > 0 }
@@ -87,6 +98,33 @@ public sealed class ApiTarget : IAsyncInitializer, IAsyncDisposable
         var client = CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _token ?? Tokens!.Mint());
         return client;
+    }
+
+    /// <summary>Opens the device link with <paramref name="authorization"/>; throws when the upgrade is refused.</summary>
+    public async Task<WebSocket> ConnectDeviceAsync(string authorization, CancellationToken cancellationToken, bool withSubProtocol = true)
+    {
+        if (IsInProcess)
+        {
+            var client = _factory!.Server.CreateWebSocketClient();
+            client.ConfigureRequest = request => request.Headers.Authorization = authorization;
+            if (withSubProtocol)
+            {
+                client.SubProtocols.Add(DeviceSubProtocol);
+            }
+
+            return await client.ConnectAsync(new Uri(_factory.Server.BaseAddress, "device/link"), cancellationToken);
+        }
+
+        var socket = new ClientWebSocket();
+        socket.Options.SetRequestHeader("Authorization", authorization);
+        if (withSubProtocol)
+        {
+            socket.Options.AddSubProtocol(DeviceSubProtocol);
+        }
+
+        var link = new UriBuilder(new Uri(_baseUrl!, "/device/link")) { Scheme = _baseUrl!.Scheme == "https" ? "wss" : "ws" };
+        await socket.ConnectAsync(link.Uri, cancellationToken);
+        return socket;
     }
 
     public async ValueTask DisposeAsync()

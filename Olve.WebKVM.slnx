@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/backend/Olve.WebKVM/Olve.WebKVM.csproj" />
+    <Project Path="src/backend/Olve.WebKVM.DeviceLink/Olve.WebKVM.DeviceLink.csproj" />
   </Folder>
   <Folder Name="/test/">
     <Project Path="src/backend/Olve.WebKVM.UnitTests/Olve.WebKVM.UnitTests.csproj" />

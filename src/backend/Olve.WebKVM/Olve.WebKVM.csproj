@@ -31,4 +31,10 @@
     <AdditionalFiles Include="BannedSymbols.txt" />
   </ItemGroup>
 
+  <!-- The device link's messages. Built first, so its contract compile and this one never install src/spec/'s
+       packages at the same time. -->
+  <ItemGroup>
+    <ProjectReference Include="../Olve.WebKVM.DeviceLink/Olve.WebKVM.DeviceLink.csproj" />
+  </ItemGroup>
+
 </Project>

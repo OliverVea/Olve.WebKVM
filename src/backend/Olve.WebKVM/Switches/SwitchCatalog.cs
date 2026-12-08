@@ -53,8 +53,46 @@ public sealed class SwitchCatalog(EntityStore<KvmSwitch> switches, SwitchRequest
         }
     }
 
+    /// <summary>
+    /// Replaces the switch with what <paramref name="change"/> makes of it, under the catalog's lock so nothing changes
+    /// it meanwhile; a <see cref="NotFoundProblem"/> when there is none, <paramref name="change"/>'s problems, or a
+    /// <see cref="KeyTakenProblem"/> when another switch has the key.
+    /// </summary>
+    public Result<KvmSwitch> Change(Id<KvmSwitch> switchId, Func<KvmSwitch, Result<KvmSwitch>> change)
+    {
+        lock (_lock)
+        {
+            if (!switches.TryGet(switchId, out var current) || current is null)
+            {
+                return NotFound(switchId);
+            }
+
+            if (change(current).TryPickProblems(out var problems, out var changed))
+            {
+                return problems;
+            }
+
+            if (KeyTaken(changed))
+            {
+                return new KeyTakenProblem(changed.Key);
+            }
+
+            switches.Set(changed);
+            return changed;
+        }
+    }
+
+    /// <summary>Whether no switch but <paramref name="except"/> has <paramref name="key"/>.</summary>
+    public bool IsKeyFree(string key, Id<KvmSwitch>? except)
+    {
+        lock (_lock)
+        {
+            return !switches.List().Any(s => s.Id != except && string.Equals(s.Key, key, StringComparison.Ordinal));
+        }
+    }
+
     /// <summary>Removes the switch after failing its waiting and pressing requests; a <see cref="NotFoundProblem"/> when there is none.</summary>
-    public Result Remove(Id<KvmSwitch> switchId)
+    public Result<KvmSwitch> Remove(Id<KvmSwitch> switchId)
     {
         lock (_lock)
         {
@@ -65,7 +103,7 @@ public sealed class SwitchCatalog(EntityStore<KvmSwitch> switches, SwitchRequest
 
             queue.Remove(kvmSwitch);
             _ = switches.Delete(switchId);
-            return Result.Success();
+            return kvmSwitch;
         }
     }
 

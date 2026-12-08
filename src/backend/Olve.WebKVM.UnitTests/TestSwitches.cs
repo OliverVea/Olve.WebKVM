@@ -11,7 +11,10 @@ internal static class TestSwitches
 {
     /// <summary>A switch whose address never resolves (<c>.invalid</c>).</summary>
     public static KvmSwitch Kvm(string key = "kvm-1", int inputCount = 4, bool readsState = true) =>
-        new(Id.New<KvmSwitch>(), key, "HDMI KVM 1", inputCount, new Uri($"http://{key}.invalid"), readsState);
+        new(Id.New<KvmSwitch>(), key, "HDMI KVM 1", inputCount, new EspHomeConnection(new Uri($"http://{key}.invalid")), readsState);
+
+    /// <summary>The switch's ESPHome address.</summary>
+    public static Uri AddressOf(KvmSwitch kvmSwitch) => ((EspHomeConnection)kvmSwitch.Connection).Address;
 
     public static SwitchMonitor Monitor(
         EntityStore<KvmSwitch> switches,

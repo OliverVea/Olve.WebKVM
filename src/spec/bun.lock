@@ -6,7 +6,7 @@
       "name": "olve-webkvm-spec",
       "devDependencies": {
         "@hey-api/openapi-ts": "0.99.0",
-        "@olivervea/typespec-csharp": "0.63.2",
+        "@olivervea/typespec-csharp": "0.64.0",
         "@typespec/compiler": "1.17.0",
         "@typespec/events": "0.86.0",
         "@typespec/http": "1.17.0",
@@ -58,7 +58,7 @@
 
     "@lukeed/ms": ["@lukeed/ms@2.0.2", "", {}, "sha512-9I2Zn6+NJLfaGoz9jN3lpwDgAYvfGeNYdbAIjJOqzs4Tpc+VU3Jqq4IofSUBKajiDS8k9fZIg18/z13mpk1bsA=="],
 
-    "@olivervea/typespec-csharp": ["@olivervea/typespec-csharp@0.63.2", "", { "peerDependencies": { "@typespec/compiler": "^1.16.0", "@typespec/events": "^0.86.0", "@typespec/http": "^1.16.0", "@typespec/streams": "^0.86.0" } }, "sha512-YXRSaVBv2er6lRuiHV/PIVePyQ6TiQ1Sepnlrb54/+tt351B3sW3S6Zo9lUhGXd9LjoKJCIi+jaa1LrUlrMZrw=="],
+    "@olivervea/typespec-csharp": ["@olivervea/typespec-csharp@0.64.0", "", { "peerDependencies": { "@typespec/compiler": "^1.16.0", "@typespec/events": "^0.86.0", "@typespec/http": "^1.16.0", "@typespec/streams": "^0.86.0" } }, "sha512-mWXzbQHwFW1q2cT4GqYeE1+U225MphXSvVh/NT4FgVUULQI7cn+3DIzEieMCmzy9UfGriazQ/NKgFrcUSk6Nkg=="],
 
     "@scalar/helpers": ["@scalar/helpers@0.12.0", "", {}, "sha512-rcX0rFLiWWc0VBr/E+HkatubL0I0ZzxASQkd3032NWEMAEfNd2TiJ9kH46HwbSAOOl696ghxymWegjpjjvxwzA=="],
 

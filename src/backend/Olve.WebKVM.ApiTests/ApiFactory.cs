@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 
@@ -15,6 +17,12 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         Issuer: "api-test",
         Audience: "api-test");
 
+    /// <summary>The device firmware the in-process service ships (<c>Devices:FirmwareDirectory</c>).</summary>
+    public const string FirmwareVersion = "9.9.9-test";
+
+    /// <summary>The shipped image: 150 000 bytes, so a transfer takes several 64 KiB windows.</summary>
+    public static readonly byte[] FirmwareImage = [.. Enumerable.Range(0, 150_000).Select(i => (byte)(i * 7 % 251))];
+
     // HostConfiguration clears the default configuration sources and reads appsettings*.json from
     // the content root. Point the content root at an empty directory so the deployed appsettings
     // (OTLP exporter, real OIDC authority) don't leak into the tests; these settings arrive as
@@ -31,6 +39,17 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
 
         // No hardware: the tests create the switches they press (TestSwitch).
         builder.UseSetting("Kvm:Driver", "InMemory");
+        builder.UseSetting("Devices:FirmwareDirectory", ShipFirmware());
+    }
+
+    private string ShipFirmware()
+    {
+        var directory = Directory.CreateDirectory(Path.Combine(_contentRoot, "firmware")).FullName;
+        File.WriteAllBytes(Path.Combine(directory, "firmware.bin"), FirmwareImage);
+        File.WriteAllText(
+            Path.Combine(directory, "firmware.json"),
+            JsonSerializer.Serialize(new { version = FirmwareVersion, sha256 = Convert.ToHexStringLower(SHA256.HashData(FirmwareImage)) }));
+        return directory;
     }
 
     public override async ValueTask DisposeAsync()

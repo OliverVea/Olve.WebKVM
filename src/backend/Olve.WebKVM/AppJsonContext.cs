@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Olve.Utilities.Ids;
+using Olve.WebKVM.Devices;
 using Olve.WebKVM.Switches;
 
 namespace Olve.WebKVM;
@@ -10,4 +11,7 @@ namespace Olve.WebKVM;
 [JsonSerializable(typeof(KvmSwitch))]
 [JsonSerializable(typeof(IReadOnlyList<KvmSwitch>))]
 [JsonSerializable(typeof(Id<KvmSwitch>))]
+[JsonSerializable(typeof(Device))]
+[JsonSerializable(typeof(IReadOnlyList<Device>))]
+[JsonSerializable(typeof(Id<Device>))]
 internal partial class AppJsonContext : JsonSerializerContext;

@@ -1,8 +1,10 @@
-// The device contract (draft): what a XIAO running WebKVM's own firmware and the service say to each other.
+// The device contract: what a XIAO running WebKVM's own firmware and the service say to each other.
 // Separate from the public API: its own namespace and compile (src/spec/device/tspconfig.yaml), JSON Schema out
-// (artifacts/device/device-link.json) for the firmware's Rust types, its own route and device credentials. It
-// shares only Shared.KvmInput and Shared.KvmPower with the public contract. Design: docs/design/device-link.md.
+// (artifacts/device/device-link.json) for the firmware's Rust types and C# records (artifacts/device-generated/)
+// for the service, its own route and device credentials. It shares only Shared.KvmInput and Shared.KvmPower with
+// the public contract. Design: docs/design/device-link.md.
 import "@typespec/json-schema";
+import "@olivervea/typespec-csharp";
 import "../shared/kvm.tsp";
 
 using JsonSchema;
@@ -30,6 +32,7 @@ using JsonSchema;
  * Close codes beyond the standard ones: `CloseCode`.
  */
 @jsonSchema
+@Olve.CSharp.emitTypes
 namespace DeviceLink;
 
 // The shared types become schemas of their own here (one Rust type each), without the public compile knowing.

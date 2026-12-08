@@ -202,7 +202,7 @@ public sealed class SwitchMonitorTests : IDisposable
         _ = await driver.SetInputAsync(Kvm, 2, CancellationToken.None);
         await Assert.That(await Next()).IsEqualTo(On(Kvm, 2));
 
-        _switches.Set(Kvm with { Address = new Uri("http://kvm-1b.invalid") });
+        _switches.Set(Kvm with { Connection = new EspHomeConnection(new Uri("http://kvm-1b.invalid")) });
         await Assert.That(await Next()).IsEqualTo(SwitchObservation.Unavailable(Kvm.Id));
         await Assert.That(await Next()).IsEqualTo(On(Kvm, 2));
     }

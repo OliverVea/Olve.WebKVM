@@ -13,7 +13,7 @@ namespace Olve.WebKVM.UnitTests.Drivers;
 
 public sealed class EspHomeKvmDriverTests : IDisposable
 {
-    private static readonly KvmSwitch Kvm = new(Id.New<KvmSwitch>(), "kvm-poc", "KVM PoC", 4, new Uri("http://kvm-poc.local"), ReadsState: true);
+    private static readonly KvmSwitch Kvm = new(Id.New<KvmSwitch>(), "kvm-poc", "KVM PoC", 4, new EspHomeConnection(new Uri("http://kvm-poc.local")), ReadsState: true);
 
     private readonly FakeEspHome _xiao = new();
     private readonly FakeTimeProvider _time = new();

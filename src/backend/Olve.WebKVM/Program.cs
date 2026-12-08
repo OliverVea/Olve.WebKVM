@@ -1,4 +1,5 @@
 using Olve.WebKVM.Configuration;
+using Olve.WebKVM.Devices;
 using Olve.WebKVM.Stores;
 using Olve.WebKVM.Streaming;
 using Olve.WebKVM.Switches;
@@ -13,6 +14,7 @@ builder.ConfigureAuthentication();
 builder.ConfigureTelemetry();
 builder.Services.AddApi();
 var storage = builder.Services.AddSnapshotStorage(builder.Configuration);
+builder.Services.AddDeviceServices(builder.Configuration, storage);
 builder.Services.AddKvmServices(builder.Configuration, storage);
 builder.Services.AddStreamingServices();
 
@@ -31,12 +33,16 @@ app.UseStaticCaching();
 app.UseDefaultFiles();
 app.UseStaticFiles(StaticCaching.Options());
 
+// The device link (/device/link) is a WebSocket; its pings come from its accept context.
+app.UseWebSockets();
+
 // Before authentication: an unmatched /api path answers 404 with a Problem[] to anyone, where the
 // fallback policy would answer 401. Any other unmatched path gets the SPA.
 app.UseSpa();
 
 app.MapAuthentication();
 app.MapApi();
+app.MapDeviceLink();
 
 // Start the host (the persister loads its snapshot here), then run one-shot startup tasks
 // against the populated stores, then block until shutdown.

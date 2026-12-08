@@ -9,7 +9,7 @@ namespace Olve.WebKVM.Drivers;
 
 /// <summary>
 /// The XIAO ESP32C3s running ESPHome inside the switches, through each one's web server (<c>web_server</c> version 3)
-/// at the switch's <see cref="KvmSwitch.Address"/>, with the Basic auth in <c>Kvm:EspHome</c>. One long-lived
+/// at the switch's <see cref="EspHomeConnection.Address"/>, with the Basic auth in <c>Kvm:EspHome</c>. One long-lived
 /// <c>GET /events</c> per switch brings its state (the "Active input" sensor) and its log (<see cref="EspHomeEvents"/>);
 /// a press is <c>POST /button/Input%20N/press</c>. A stream ends when the XIAO stops answering or sends nothing for
 /// <see cref="IdleTimeout"/>; <see cref="SwitchMonitor"/> reconnects.
@@ -131,5 +131,7 @@ public sealed class EspHomeKvmDriver(
 
     // With a trailing slash, so a relative path lands under it.
     private static Uri AddressOf(KvmSwitch kvmSwitch) =>
-        kvmSwitch.Address.AbsolutePath.EndsWith('/') ? kvmSwitch.Address : new Uri($"{kvmSwitch.Address.AbsoluteUri}/");
+        kvmSwitch.Connection is EspHomeConnection { Address: var address }
+            ? address.AbsolutePath.EndsWith('/') ? address : new Uri($"{address.AbsoluteUri}/")
+            : throw new InvalidOperationException($"Switch '{kvmSwitch.Key}' is not an ESPHome switch.");
 }

@@ -19,4 +19,10 @@
     <ProjectReference Include="../Olve.WebKVM/Olve.WebKVM.csproj" />
   </ItemGroup>
 
+  <!-- The device contract's golden examples and its JSON Schema (written by the DeviceLink project's build). -->
+  <ItemGroup>
+    <None Include="../../spec/device/examples/**/*.json" LinkBase="device-examples" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../../artifacts/device/device-link.json" Link="device-examples/device-link.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

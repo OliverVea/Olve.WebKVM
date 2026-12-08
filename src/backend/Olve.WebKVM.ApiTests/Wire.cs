@@ -11,7 +11,27 @@ public sealed record AuthConfigBody(string? Authority, string? ClientId, string 
 
 public sealed record ProblemBody(string Message);
 
-public sealed record SwitchBody(Guid Id, string Key, string Name, int InputCount, string Address, bool ReadsState, string State, int? ActiveInput);
+/// <summary>A switch's <c>connection</c>: <c>esphome</c> with its address, or <c>device</c> with its device.</summary>
+public sealed record ConnectionBody(string Kind, string? Address, Guid? DeviceId, string? Firmware, string? UpdateAvailable, bool? NeedsSetup);
+
+public sealed record SwitchBody(Guid Id, string Key, string Name, int InputCount, ConnectionBody Connection, bool ReadsState, string State, int? ActiveInput);
+
+public sealed record SetupDeviceBody(string Chip, string Firmware);
+
+/// <summary>A device setup; <c>setupCode</c> and <c>linkHost</c> only as <c>POST /api/device-setups</c> answers it.</summary>
+public sealed record DeviceSetupBody(
+    Guid Id,
+    string Key,
+    string Name,
+    int InputCount,
+    bool ReadsState,
+    Guid? SwitchId,
+    string Status,
+    DateTimeOffset ExpiresAt,
+    SetupDeviceBody? Device,
+    int AttemptsLeft,
+    string? SetupCode,
+    string? LinkHost);
 
 public sealed record SwitchRemovedBody(Guid Id, string Key);
 

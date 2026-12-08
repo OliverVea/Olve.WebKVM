@@ -51,7 +51,7 @@ public sealed class SwitchMonitor(
         }
 
         logger.LogInformation(
-            "KVM driver {Driver} with {Count} switches: {Keys}",
+            "ESPHome switches through the {Driver} driver, device switches through the device link; {Count} switches: {Keys}",
             settings.Driver,
             stored.Count,
             string.Join(", ", stored.Select(s => s.Key).Order(StringComparer.Ordinal)));

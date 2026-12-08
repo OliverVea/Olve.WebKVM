@@ -10,11 +10,11 @@
     <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
     <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.25.0" />
     <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.0.1" />
-    <PackageVersion Include="Olve.Results" Version="0.63.2" />
-    <PackageVersion Include="Olve.Results.TUnit" Version="0.63.2" />
-    <PackageVersion Include="Olve.TypeSpec" Version="0.63.2" />
-    <PackageVersion Include="Olve.Utilities" Version="0.63.2" />
-    <PackageVersion Include="Olve.Validation" Version="0.63.2" />
+    <PackageVersion Include="Olve.Results" Version="0.64.0" />
+    <PackageVersion Include="Olve.Results.TUnit" Version="0.64.0" />
+    <PackageVersion Include="Olve.TypeSpec" Version="0.64.0" />
+    <PackageVersion Include="Olve.Utilities" Version="0.64.0" />
+    <PackageVersion Include="Olve.Validation" Version="0.64.0" />
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />

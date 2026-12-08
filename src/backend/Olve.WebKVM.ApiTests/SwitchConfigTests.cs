@@ -23,7 +23,7 @@ public class SwitchConfigTests(ApiTarget target)
         await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.Created);
         await Assert.That(response.Headers.Location?.OriginalString).IsEqualTo($"/api/switches/{created.Id}");
         await Assert.That(created.Key).IsEqualTo(key);
-        await Assert.That(created.Address).IsEqualTo($"http://{key}.invalid");
+        await Assert.That(created.Connection).IsEqualTo(new ConnectionBody("esphome", $"http://{key}.invalid", null, null, null, null));
         await Assert.That(created.ReadsState).IsFalse();
         await Assert.That(States).Contains(created.State);
         using var got = await client.GetAsync($"/api/switches/{created.Id}");
@@ -52,12 +52,12 @@ public class SwitchConfigTests(ApiTarget target)
         using var client = target.CreateAuthenticatedClient();
 
         using var response = await client.PostJsonAsync("/api/switches",
-            new { key = TestSwitch.NewKey(), name = "API test switch", inputCount = 4, address, readsState = true });
+            new { key = TestSwitch.NewKey(), name = "API test switch", inputCount = 4, connection = new { address }, readsState = true });
 
         await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
         var problems = await response.ReadProblemsAsync();
         await Assert.That(problems.Single().Message)
-            .IsEqualTo("'address' must be an http or https URL with a host and an optional port only, e.g. http://192.0.2.10.");
+            .IsEqualTo("'connection.address' must be an http or https URL with a host and an optional port only, e.g. http://192.0.2.10.");
     }
 
     [Test]
@@ -99,6 +99,22 @@ public class SwitchConfigTests(ApiTarget target)
         await Assert.That(updated.Id).IsEqualTo(testSwitch.Id);
         await Assert.That(updated.Name).IsEqualTo("Renamed");
         await Assert.That(updated.InputCount).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Update_WithoutAConnection_KeepsTheAddress()
+    {
+        using var client = target.CreateAuthenticatedClient();
+        await using var testSwitch = await TestSwitch.CreateAsync(client);
+
+        using var response = await client.PutAsJsonAsync(
+            $"/api/switches/{testSwitch.Id}",
+            new { key = testSwitch.Key, name = "Renamed", inputCount = 4, readsState = true },
+            Wire.Options);
+
+        var updated = await response.ReadAsync<SwitchBody>();
+        await Assert.That(updated.Name).IsEqualTo("Renamed");
+        await Assert.That(updated.Connection.Address).IsEqualTo($"http://{testSwitch.Key}.invalid");
     }
 
     [Test]

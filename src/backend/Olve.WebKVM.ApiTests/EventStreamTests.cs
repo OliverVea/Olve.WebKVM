@@ -1,6 +1,4 @@
 using System.Net;
-using System.Text;
-using System.Text.Json;
 
 namespace Olve.WebKVM.ApiTests;
 
@@ -201,51 +199,5 @@ public class EventStreamTests(ApiTarget target)
         {
             throw new TimeoutException($"Switch {id} never read {state}.");
         }
-    }
-
-    private sealed record SseEvent(string Type, string? Id, JsonElement Data)
-    {
-        public T Read<T>() => Data.Deserialize<T>(Wire.Options)!;
-    }
-
-    /// <summary>Reads a <c>text/event-stream</c> one event at a time; comment and empty blocks are skipped.</summary>
-    private sealed class SseReader(Stream stream) : IDisposable
-    {
-        private readonly StreamReader _reader = new(stream, Encoding.UTF8);
-
-        public async Task<SseEvent> NextAsync(CancellationToken cancellationToken)
-        {
-            string? type = null;
-            string? id = null;
-            var data = new StringBuilder();
-            while (true)
-            {
-                var line = await _reader.ReadLineAsync(cancellationToken) ?? throw new EndOfStreamException("The event stream ended.");
-                if (line.Length == 0)
-                {
-                    if (data.Length > 0)
-                    {
-                        return new SseEvent(type ?? "message", id, JsonDocument.Parse(data.ToString()).RootElement.Clone());
-                    }
-
-                    continue;
-                }
-
-                if (line.StartsWith("event:", StringComparison.Ordinal))
-                {
-                    type = line["event:".Length..].Trim();
-                }
-                else if (line.StartsWith("id:", StringComparison.Ordinal))
-                {
-                    id = line["id:".Length..].Trim();
-                }
-                else if (line.StartsWith("data:", StringComparison.Ordinal))
-                {
-                    data.Append(line["data:".Length..].TrimStart());
-                }
-            }
-        }
-
-        public void Dispose() => _reader.Dispose();
     }
 }
