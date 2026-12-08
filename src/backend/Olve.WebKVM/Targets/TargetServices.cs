@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Olve.Utilities.AsyncOnStartup;
 using Olve.Utilities.Stores;
 using Olve.WebKVM.Machines;
@@ -25,8 +24,8 @@ public static class TargetServices
         services.AddSingleton<MachineCreateReplays>();
         services.AddEntityStorePersistence<Machine>(
             key: "machines.json",
-            serialize: stored => JsonSerializer.SerializeToUtf8Bytes(stored, AppJsonContext.Default.IReadOnlyListMachine),
-            deserialize: bytes => JsonSerializer.Deserialize(bytes, AppJsonContext.Default.IReadOnlyListMachine),
+            serialize: TargetSnapshots.Write,
+            deserialize: TargetSnapshots.ReadMachines,
             mode: storage);
 
         services.AddSingleton(new EntityStore<Profile>([]));
@@ -37,8 +36,8 @@ public static class TargetServices
         services.AddSingleton<ProfileCreateReplays>();
         services.AddEntityStorePersistence<Profile>(
             key: "profiles.json",
-            serialize: stored => JsonSerializer.SerializeToUtf8Bytes(stored, AppJsonContext.Default.IReadOnlyListProfile),
-            deserialize: bytes => JsonSerializer.Deserialize(bytes, AppJsonContext.Default.IReadOnlyListProfile),
+            serialize: TargetSnapshots.Write,
+            deserialize: TargetSnapshots.ReadProfiles,
             mode: storage);
 
         services.AddSingleton<IAsyncOnStartup, SwitchReferences>();
