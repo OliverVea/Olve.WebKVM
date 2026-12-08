@@ -354,7 +354,7 @@ follows the SDK's `beta` tag with no lockfile.
 A fresh deploy needs, per namespace:
 
 - **A route.** The chart has no Ingress: add the app to `Olve.Homelab`'s `values-{beta,prod}.yaml`
-  `apps:` list (host `<app>-private.ovea.pro`, external-dns target `100.100.117.17`). The pipeline's
+  `apps:` list (host `kvm-private.ovea.pro` in prod, `kvm-beta.ovea.pro` in beta; external-dns target `100.100.117.17`). The pipeline's
   checks use the in-cluster Service, so they don't need it.
 - **Sign-in.** The pipeline's `auth` config (per target: `target.<stage>.auth`), the same shape as
   Olve.Pipelines': `mode: dex`, `issuer: https://<host>/dex`, and `allow` (the chart refuses dex without
@@ -371,7 +371,7 @@ A fresh deploy needs, per namespace:
 - **The device link's LAN host.** Devices reach the service on the LAN, not over Tailscale: an Olve.Homelab `apps`
   entry per stage whose host resolves to the node's LAN address, with a Let's Encrypt certificate and only
   `/device/link` routed (docs/design/device-link.md, "Reaching WebKVM on the LAN"). The chart sets
-  `Devices__LinkHost` to it: `kvm-private.ovea.pro` in `values.yaml`, `kvm-beta.ovea.pro` in `values-beta.yaml`
+  `Devices__LinkHost` to it: `kvm-link.ovea.pro` in `values.yaml`, `kvm-link-beta.ovea.pro` in `values-beta.yaml`
   (the beta target's `values` in the pipeline config).
 - **The data volume.** `persistence` (on by default) claims a 1 GiB ReadWriteOnce PVC `olve-webkvm-data` on the
   default storage class, kept on `helm uninstall`, and runs the app with `Storage:Mode` `Persistent` in it: the

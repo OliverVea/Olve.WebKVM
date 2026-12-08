@@ -83,7 +83,7 @@ bun run dev
 
 # or against a local `dotnet run`, or the tailnet host:
 VITE_API_TARGET=http://localhost:5080 bun run dev
-VITE_API_TARGET=https://olve-webkvm-beta.ovea.pro bun run dev
+VITE_API_TARGET=https://kvm-beta.ovea.pro bun run dev
 ```
 
 Every `/api` call but `GET /api/auth-config` needs a login — click **Log in** to run the OIDC

@@ -11,7 +11,7 @@ const api = fileURLToPath(new URL("../../artifacts/clients/ts", import.meta.url)
 //
 //   VITE_API_TARGET   backend the dev proxy forwards to (default: the port-forward from
 //                     `kubectl port-forward svc/olve-webkvm 18080:80`, or a local
-//                     `dotnet run`). On the tailnet: https://olve-webkvm-beta.ovea.pro
+//                     `dotnet run`). On the tailnet: https://kvm-beta.ovea.pro
 //
 // A production build calls the API same-origin: deploy the static bundle behind the host that
 // serves the API.
