@@ -355,7 +355,8 @@ both sides.
   3. turn `const: "x"` into `enum: ["x"]`;
   4. inline the union variants into the `oneOf`.
 - **Result:** `#[serde(tag = "type")] pub enum DeviceMessage { Hello { … }, StateReport { … }, … }`, and the same
-  for `ServiceMessage`, which is what the firmware wants. `KvmInput` becomes `NonZeroU64`.
+  for `ServiceMessage`, which is what the firmware wants. typify makes `KvmInput` a `NonZeroU64`, which checks
+  only the minimum, so the firmware swaps in its own type that checks 1–4 on decode.
 - **Without step 3 or 4** typify falls back to untagged enums.
 - **Not progenitor:** it generates HTTP clients from OpenAPI, and the device contract is neither HTTP operations
   nor OpenAPI.

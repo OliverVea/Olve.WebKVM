@@ -6,6 +6,8 @@
 //! DNS, the reset-pattern and crash counters, the link session and the firmware receiver.
 //! Design: docs/design/device-link.md.
 
+use serde::{Deserialize, Deserializer, Serialize};
+
 #[allow(clippy::all, dead_code, unused_imports, missing_docs)]
 pub mod messages {
     include!(concat!(env!("OUT_DIR"), "/messages.rs"));
@@ -47,10 +49,61 @@ pub mod close_code {
     pub const ALL: [u16; 4] = [CREDENTIAL_REFUSED, PROTOCOL_UNSUPPORTED, SETUP_CANCELLED, REPLACED];
 }
 
+/// The contract's `KvmInput`, an integer from 1 to 4. typify reads only its `minimum` (a `NonZeroU64`), so
+/// `build.rs` swaps this type in and decoding checks both bounds. A test checks them against the schema.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+#[serde(transparent)]
+pub struct KvmInput(u8);
+
+impl KvmInput {
+    pub const MIN: u8 = 1;
+    pub const MAX: u8 = 4;
+
+    /// `None` outside 1–4.
+    pub fn new(n: i64) -> Option<Self> {
+        u8::try_from(n).ok().filter(|n| (Self::MIN..=Self::MAX).contains(n)).map(Self)
+    }
+
+    pub fn get(self) -> u8 {
+        self.0
+    }
+}
+
+impl<'de> Deserialize<'de> for KvmInput {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let n = i64::deserialize(d)?;
+        Self::new(n).ok_or_else(|| serde::de::Error::custom(format!("no input {n}")))
+    }
+}
+
+impl std::fmt::Display for KvmInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
 /// Milliseconds since some start, wrapping: compare with `elapsed`, never with `<`.
 pub type Millis = u32;
 
 /// `now - since`, correct across the u32 wrap.
 pub fn elapsed(now: Millis, since: Millis) -> u32 {
     now.wrapping_sub(since)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::messages::ServiceMessage;
+
+    #[test]
+    fn kvm_input_decodes_1_to_4_only() {
+        for n in 1..=4u8 {
+            assert_eq!(serde_json::from_str::<KvmInput>(&n.to_string()).unwrap().get(), n);
+        }
+        for bad in ["0", "5", "-1", "256", "1.0", r#""2""#, "null"] {
+            assert!(serde_json::from_str::<KvmInput>(bad).is_err(), "{bad}");
+        }
+        assert!(serde_json::from_str::<ServiceMessage>(r#"{"type":"press","id":1,"input":4}"#).is_ok());
+        assert!(serde_json::from_str::<ServiceMessage>(r#"{"type":"press","id":1,"input":5}"#).is_err());
+    }
 }

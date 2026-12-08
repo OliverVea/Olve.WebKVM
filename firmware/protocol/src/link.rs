@@ -5,20 +5,16 @@
 //! and builds what it sends through the session, which numbers every message. Nothing is resent after a reconnect:
 //! each socket gets a new session.
 
-use std::num::NonZeroU64;
-
 use crate::boot::ResetKind;
 use crate::crypto::{self, Agreed, DeviceExchange};
 use crate::jp1::Jp1State;
 use crate::messages::{self as m, DeviceMessage, MessageId, ServiceMessage};
 use crate::serial::Line;
+use crate::KvmInput;
 
 /// The service messages this firmware knows (the contract's `ServiceMessage` union; a test checks the list).
 pub const SERVICE_TYPES: [&str; 9] =
     ["welcome", "press", "replay-serial", "firmware", "reset", "restart", "setup-commit", "setup-reveal", "credential"];
-
-/// The highest input a KCEVE switch has.
-pub const MAX_INPUT: u8 = 4;
 
 /// What `hello` says about this boot.
 #[derive(Debug, Clone)]
@@ -170,6 +166,11 @@ impl Session {
         if !SERVICE_TYPES.contains(&kind.as_str()) {
             return vec![Action::Ignored(format!("unknown type {kind:?}"))];
         }
+        if kind == "press" {
+            if let Some(refusal) = self.refuse_unknown_input(&value) {
+                return refusal;
+            }
+        }
         match serde_json::from_value::<ServiceMessage>(value) {
             Ok(msg) => self.on_message(msg, random),
             Err(e) => vec![Action::Ignored(format!("malformed {kind}: {e}"))],
@@ -183,7 +184,7 @@ impl Session {
         }
         match msg {
             S::Welcome { reply_to, protocol, setup, .. } => self.on_welcome(reply_to.0, protocol, setup),
-            S::Press { id, input } => self.on_press(id.0, input.0),
+            S::Press { id, input } => self.on_press(id.0, input),
             S::ReplaySerial { id } => {
                 if let Some(refusal) = self.refuse_switch_work(id.0) {
                     return refusal;
@@ -248,14 +249,25 @@ impl Session {
         None
     }
 
-    fn on_press(&mut self, id: u32, input: NonZeroU64) -> Vec<Action> {
+    fn on_press(&mut self, id: u32, input: KvmInput) -> Vec<Action> {
         if let Some(refusal) = self.refuse_switch_work(id) {
             return refusal;
         }
-        match u8::try_from(input.get()) {
-            Ok(n) if n <= MAX_INPUT => vec![Action::Press { reply_to: id, input: n }],
-            _ => vec![self.ack(id, false, Some(&format!("no input {input}")))],
+        vec![Action::Press { reply_to: id, input: input.get() }]
+    }
+
+    /// A `press` for an integer input outside 1–4 is answered `ack` false, so the service isn't left waiting.
+    /// Decoding refuses the whole message, so this reads the JSON first; any other bad input stays malformed.
+    fn refuse_unknown_input(&mut self, value: &serde_json::Value) -> Option<Vec<Action>> {
+        let input = value.get("input").filter(|i| i.is_i64() || i.is_u64())?;
+        if input.as_i64().and_then(KvmInput::new).is_some() || matches!(self.phase, Phase::AwaitWelcome) {
+            return None;
         }
+        let id = value.get("id")?.as_u64().and_then(|id| u32::try_from(id).ok())?;
+        Some(
+            self.refuse_switch_work(id)
+                .unwrap_or_else(|| vec![self.ack(id, false, Some(&format!("no input {input}")))]),
+        )
     }
 
     fn on_setup_commit(&mut self, id: u32, commitment: &str, random: &mut dyn FnMut(&mut [u8])) -> Vec<Action> {
@@ -408,8 +420,8 @@ impl Session {
     }
 }
 
-fn kvm_input(n: u8) -> m::KvmInput {
-    m::KvmInput(NonZeroU64::new(n as u64).expect("inputs start at 1"))
+fn kvm_input(n: u8) -> KvmInput {
+    KvmInput::new(n.into()).expect("the firmware sends only inputs 1–4")
 }
 
 /// A `DeviceMessage` as its text frame.
@@ -487,6 +499,29 @@ mod tests {
         s.on_text(r#"{"type":"welcome","id":1,"replyTo":1,"protocol":1,"setup":true}"#, &mut no_random);
         let v = sent(&s.on_text(r#"{"type":"press","id":2,"input":1}"#, &mut no_random));
         assert_eq!(v[0]["reason"], "not set up yet");
+    }
+
+    #[test]
+    fn a_press_outside_inputs_1_to_4_is_answered_not_ignored() {
+        for input in ["0", "-1", "5", "256", "4294967296"] {
+            let mut s = welcomed(false);
+            let v = sent(&s.on_text(&format!(r#"{{"type":"press","id":8,"input":{input}}}"#), &mut no_random));
+            let reason = format!("no input {input}");
+            assert_eq!(v, [serde_json::json!({"type":"ack","id":2,"replyTo":8,"ok":false,"reason":reason})]);
+        }
+
+        let mut s = welcomed(true);
+        let v = sent(&s.on_text(r#"{"type":"press","id":7,"input":0}"#, &mut no_random));
+        assert_eq!(v[0]["reason"], "safe mode");
+
+        let (mut s, _) = Session::new(&info(false), 4, false);
+        assert!(matches!(s.on_text(r#"{"type":"press","id":1,"input":0}"#, &mut no_random)[..], [Action::Ignored(_)]));
+
+        let mut s = welcomed(false);
+        for input in ["2.5", r#""3""#, "null"] {
+            let a = s.on_text(&format!(r#"{{"type":"press","id":9,"input":{input}}}"#), &mut no_random);
+            assert!(matches!(a[..], [Action::Ignored(_)]), "input {input}: {a:?}");
+        }
     }
 
     #[test]

@@ -9,7 +9,8 @@
 //!   4. the union variants inlined into the `oneOf`, so typify makes internally tagged enums;
 //!   5. an `anyOf` of single-string enums merged into one enum (`OtaSlot.slot`).
 //! `CloseCode` is a numeric enum without names in the schema; it is written by hand in `lib.rs` and checked against
-//! the schema by a test. typify checks string patterns with the `regress` regex engine; the generated checks are
+//! the schema by a test. `KvmInput` is replaced by `lib.rs`'s own type, which checks 1–4 on decode (typify reads only
+//! the minimum). typify checks string patterns with the `regress` regex engine; the generated checks are
 //! routed to `src/pattern.rs` instead, and a pattern that module can't check fails the build.
 
 use std::{env, fs, path::PathBuf};
@@ -46,7 +47,9 @@ fn main() {
 
     let root: schemars::schema::RootSchema =
         serde_json::from_value(normalised).expect("the normalised schema is not a schemars RootSchema");
-    let mut space = typify::TypeSpace::new(&typify::TypeSpaceSettings::default());
+    let mut settings = typify::TypeSpaceSettings::default();
+    settings.with_replacement("KvmInput", "crate::KvmInput", [typify::TypeSpaceImpl::Display].into_iter());
+    let mut space = typify::TypeSpace::new(&settings);
     space.add_root_schema(root).expect("typify refused the normalised schema");
     let tokens = space.to_stream().expect("typify could not render the types");
     let file = syn::parse2::<syn::File>(tokens).expect("typify's output is not Rust");

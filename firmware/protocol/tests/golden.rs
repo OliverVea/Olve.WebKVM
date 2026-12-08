@@ -103,6 +103,15 @@ fn the_hand_written_close_codes_match_the_schema() {
 }
 
 #[test]
+fn the_hand_written_kvm_input_matches_the_schema() {
+    let bundle = read(&repo().join("artifacts/device/device-link.json"));
+    let def = &bundle["$defs"]["KvmInput"];
+    assert_eq!(def["type"], "integer");
+    assert_eq!(def["minimum"].as_u64(), Some(webkvm_protocol::KvmInput::MIN.into()));
+    assert_eq!(def["maximum"].as_u64(), Some(webkvm_protocol::KvmInput::MAX.into()));
+}
+
+#[test]
 fn the_setup_vector_reproduces() {
     let v = read(&examples().join("setup-vector.json"));
     let s = |k: &str| v[k].as_str().unwrap().to_string();
