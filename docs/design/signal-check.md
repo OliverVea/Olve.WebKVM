@@ -37,3 +37,7 @@ The timing line (`118:1,1,0,1920,2160,2200,2250,120, …`) isn't used: with FRL 
 **Settling.** A check is judged once the output transmits (`PlugTxStable`) and its link mode is logged. A
 `Routing Change`, an input's `Power Down` or the output's `Rate a->b` unsettles it. The live signal checked is the
 active input's: link, FRL rate and DSC from the input's own lines, the picture from the output's.
+
+**An input's link is shown only while it receives.** A port that keeps retraining (no monitor on the output, or a
+flaky cable) logs `Rx FRL 0->0` on each power-up, which reads as TMDS; until the input logs `RxReceiving`, its link,
+FRL rate and DSC are shown as unknown.
