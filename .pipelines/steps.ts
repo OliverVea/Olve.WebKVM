@@ -63,7 +63,7 @@ export const betaTest = implement(
   step({
     name: 'beta-test',
     description:
-      "Runs the whole API test suite against beta in-cluster, with a machine token, and checks the SPA is served and beta's Dex answers discovery with the SPA's issuer.",
+      "Runs the whole API test suite against beta in-cluster, with a machine token and fake devices on the device link, and checks the SPA is served and beta's Dex answers discovery with the SPA's issuer.",
     image: DOTNET_SDK_IMAGE,
     input: { source: Source, release: HelmRelease },
     secrets: [BETA_TOKEN],
@@ -80,7 +80,14 @@ export const betaTest = implement(
     if (auth.mode === 'dex') await checkDex(ctx, release, url, auth.bundled);
     await ctx.exec(['dotnet', 'test', '--project', API_TESTS], {
       cwd: tree,
-      env: { ...DOTNET_ENV, API_BASE_URL: url, API_TOKEN: ctx.secrets.BETA_TOKEN },
+      // Fake devices reach the device link on the in-cluster Service and press only themselves. Never API_MAY_PRESS:
+      // beta's ESPHome switches are real.
+      env: {
+        ...DOTNET_ENV,
+        API_BASE_URL: url,
+        API_TOKEN: ctx.secrets.BETA_TOKEN,
+        API_FAKE_DEVICES: '1',
+      },
     });
     ctx.log('API tests passed against beta', { url });
   },

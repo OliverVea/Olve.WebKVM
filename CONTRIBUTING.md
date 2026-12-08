@@ -245,7 +245,10 @@ against a deployment. Every other API test must stay press-free.
 
 **Device tests use fake devices.** `FakeDevice` connects to `/device/link` and answers as a device would, with
 its own hand-written JSON and its own half of the key exchange. `DeviceLinkTests` set devices up and remove
-their switches again; they run in process, or when `API_FAKE_DEVICES=1` (which `tools/api-image.sh` sets).
+their switches again; they run in process, or when `API_FAKE_DEVICES=1`, which `tools/api-image.sh` sets, and
+`beta-test`: it reaches beta's in-cluster Service, which serves `/device/link` without the LAN route, and a fake
+device's switch presses only the fake. Each run leaves its removed devices on beta as revoked tombstones: in
+memory until the next deploy, or in `devices.json` with `Storage:Mode` `Persistent`.
 The firmware transfer runs in process only, where `ApiFactory` ships a test image. A fake device also sends `log`,
 `serial` and `health` lines; nothing reads them through the API yet, so the test checks that the link carries on
 after them (in the AOT binary, a message type without its serializer would end it). The unit tests read the
@@ -283,8 +286,9 @@ with `pl dev describe`.
    against the AOT binary, with presses, fake devices and the ESPHome driver against fake XIAOs; the chiseled image
    itself first runs on beta).
 2. `deploy-beta` (Helm, `apps-beta`) → `beta-test`: the whole API test suite against beta's in-cluster
-   Service with beta's machine token (`BETA_TOKEN`), that beta's Dex answers discovery with the issuer
-   the SPA is given, and the SPA.
+   Service with beta's machine token (`BETA_TOKEN`) and fake devices on its device link
+   (`API_FAKE_DEVICES=1`, never `API_MAY_PRESS`), that beta's Dex answers discovery with the issuer the SPA is
+   given, and the SPA.
 3. `deploy-prod` (`apps`) → `prod-test`: read-only smoke test (`/health`, `/api/auth-config`,
    the SPA, and an anonymous read and write of the switch API answering 401).
 

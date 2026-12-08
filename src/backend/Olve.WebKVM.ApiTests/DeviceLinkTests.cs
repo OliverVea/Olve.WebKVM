@@ -7,9 +7,10 @@ using System.Security.Cryptography;
 namespace Olve.WebKVM.ApiTests;
 
 // The device link (/device/link) and device setup, with fake devices (FakeDevice) over the real WebSocket. A test
-// that opens the link runs in process, or where the target opts in with API_FAKE_DEVICES=1 (tools/api-image.sh): a
-// deployment serves the link on its LAN host only. A test removes the switches it set up; the firmware transfer runs
-// in process only, where the service ships a test image.
+// that opens the link runs in process, or where the target opts in with API_FAKE_DEVICES=1: tools/api-image.sh, and
+// beta-test, which reaches beta's in-cluster Service (a deployment's public host doesn't route the link; its LAN host
+// does). A fake device's switch presses only the fake. A test removes the switches it set up; the firmware transfer
+// runs in process only, where the service ships a test image.
 [ClassDataSource<ApiTarget>(Shared = SharedType.PerTestSession)]
 public class DeviceLinkTests(ApiTarget target)
 {

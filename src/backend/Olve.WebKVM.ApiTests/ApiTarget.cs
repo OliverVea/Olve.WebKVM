@@ -67,7 +67,8 @@ public class ApiTarget : IAsyncInitializer, IAsyncDisposable
 
     /// <summary>
     /// Whether tests may set up fake devices (<see cref="FakeDevice"/>) on the device link: in process, or when the target
-    /// opts in with <c>API_FAKE_DEVICES=1</c> (<c>tools/api-image.sh</c>). A setup and its switch exist only for the test.
+    /// opts in with <c>API_FAKE_DEVICES=1</c> (<c>tools/api-image.sh</c>, and <c>beta-test</c> on beta's in-cluster
+    /// Service). A setup and its switch exist only for the test.
     /// </summary>
     public bool FakeDevices => IsInProcess || Environment.GetEnvironmentVariable(FakeDevicesVariable) == "1";
 
