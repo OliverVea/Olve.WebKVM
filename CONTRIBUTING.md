@@ -415,8 +415,9 @@ A fresh deploy needs, per namespace:
   optional: without it the pod starts and ESPHome switches stay unavailable; device switches don't need it. The switches themselves are added through the API on each instance; the cluster resolves
   no mDNS, so give each an `address` the pod can reach. Beta and prod reach the same XIAOs; neither ever
   presses one by itself, and the API tests press only switches they created, never on a deployment.
-- **Beta's machine token.** A random `olve-webkvm_<hex>` as the `BETA_TOKEN` secret, and its sha256
-  (hex) in the beta target's config: `set: { config.Auth__Tokens__beta-test: <hex> }`. Per instance, never
+- **Beta's machine token.** A random `olve-webkvm_<hex>` as the `BETA_TOKEN` secret, and
+  `betaTest: { token: { secret: BETA_TOKEN } }` in the config: deploy-beta sets beta's
+  `Auth:Tokens:beta-test` to its sha256, so the token lives only in the secret. Per instance, never
   in the repo: a generated service would otherwise accept the template's token.
 
 ## Versioning
