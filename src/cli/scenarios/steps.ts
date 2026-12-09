@@ -149,6 +149,12 @@ step(/^wkvm says "([^"]+)"$/, (w, [, text]) => {
   expect(w.last.stdout + w.last.stderr).toContain(text!.replace('<switch>', w.switchKey));
 });
 
+step(/^wkvm doesn't say "([^"]+)"$/, (w, [, text]) => {
+  expect(w.last.stdout + w.last.stderr).not.toContain(
+    text!.replace('<switch>', w.switchKey),
+  );
+});
+
 step(/^the list shows the switch with "([^"]+)"$/, (w, [, text]) => {
   const line = w.last.stdout.split('\n').find((l) => l.startsWith(w.switchKey));
   expect(line).toBeDefined();

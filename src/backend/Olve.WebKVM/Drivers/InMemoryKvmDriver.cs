@@ -9,10 +9,12 @@ namespace Olve.WebKVM.Drivers;
 /// <summary>
 /// A driver with no hardware: each switch is on, its input a number in memory starting at 1, whatever its address.
 /// Development (<c>appsettings.Development.json</c>) and the tests run it. <see cref="Simulating"/> makes one that acts
-/// like a KC-KVM842 (<c>Kvm:InMemory:Simulate</c>): sources on inputs 1 to 3 and none on input 4, a monitor on the
-/// output, the controller's serial log as numbered lines (sent again on each connect, as a XIAO does), and
+/// like a KC-KVM842 (<c>Kvm:InMemory:Simulate</c>): sources on inputs 1 to 3 and a sleeping PC on input 4, a monitor
+/// on the output, the controller's serial log as numbered lines (sent again on each connect, as a XIAO does), and
 /// <see cref="PressDelay"/> per press. Input 1 sends 4K120 4:4:4 over FRL with DSC and input 2 4K120 4:2:0 over TMDS,
-/// in the lines prod's KVM logged for fortress before and after its fallback on 2026-12-09; input 3 tells no signal.
+/// in the lines prod's KVM logged for fortress before and after its fallback on 2026-12-09. Input 3's picture can't be
+/// trained to the monitor (the output fails, as test-kvm's did from 09:29 that day), and input 4 retries with no video
+/// (as test-kvm's input 1 overnight); input 4 tells no signal.
 /// </summary>
 public sealed class InMemoryKvmDriver : IKvmDriver
 {
@@ -146,7 +148,14 @@ public sealed class InMemoryKvmDriver : IKvmDriver
             var port = OutputPort - input;
             if (input == OutputPort)
             {
-                _ = Serial(kvmSwitch, $"--------------Port{port} Power Down-----------");
+                for (var round = 0; round < SignalParser.Repeats; round++)
+                {
+                    foreach (var text in Asleep(port))
+                    {
+                        _ = Serial(kvmSwitch, text);
+                    }
+                }
+
                 continue;
             }
 
@@ -191,10 +200,54 @@ public sealed class InMemoryKvmDriver : IKvmDriver
                 "Port4:PlugTxStable",
                 "118:1,1,0,1920,2160,2200,2250,120, 8,10,72,88,44,148,  0x4,0x0,0x0,0x0,0x20",
             ],
+            3 =>
+            [
+                $"Port{port}:Get Vic = [76]",
+                "Port4:Get Vic = [76]",
+                "Port4:Y1Y0 = 2,2",
+                .. Enumerable.Range(0, SignalParser.Repeats).SelectMany(_ => FailingOutput(port)),
+            ],
             _ => [],
         };
         return [Serial(kvmSwitch, $"Routing Change Port{port}=>TxA"), .. signal.Select(text => Serial(kvmSwitch, text))];
     }
+
+    // One round of an input whose PC sleeps: it powers up, trains, and times out without a lock (test-kvm, 2026-12-09).
+    private static string[] Asleep(int port) =>
+    [
+        $"---------------Port{port} Power Up------------",
+        $"Port{port}:Rx FRL 0->0, set 1",
+        $"Port{port}:Rx FRL 0->3, set 1",
+        $"Port{port}:PlugRxPlugged",
+        $"Port{port}:FRL EQ done",
+        $"Port{port}:FLT Clear",
+        "<<<< TIMOUT: HPD TOGGLE >>>>",
+        $"Port{port}:RxHpd Toggled",
+        $"Port{port}:Disable Rx Hpa 0...",
+        $"--------------Port{port} Power Down-----------",
+        $"Port{port}:PlugRxDetect",
+    ];
+
+    // One round of an output that can't train its link to the monitor (test-kvm, 2026-12-09 09:29).
+    private static string[] FailingOutput(int port) =>
+    [
+        "Port4:Tx Pixel Frequency = 593, 24bit, Lane = 600",
+        "Port4:Set TMDS to 1...",
+        "Port4:new FRL2 Manual Trigger",
+        "Port4:AVMUTE Disable...",
+        "Port4:HdmiMode = 1",
+        "Port4:PlugTxStable",
+        "Port4:FRL2 failure restart",
+        "Port4:Toggle Tx HPD...",
+        "Port4:FRL2 Fail",
+        "Port4:Set Tx HDCP Cipher Disable",
+        "Port4:Set TMDS to 0...",
+        "Port4:PlugTxVideoUnlocked",
+        "Port4:PlugTxTransmitVideo",
+        $"Port{port}:Get Vic = [76]",
+        "Port4:Get Vic = [76]",
+        "Port4:Y1Y0 = 2,2",
+    ];
 
     // Under _lock. Numbers the line and keeps it in the switch's log.
     private KvmLogLine Serial(KvmSwitch kvmSwitch, string text)

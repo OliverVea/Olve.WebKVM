@@ -41,3 +41,28 @@ active input's: link, FRL rate and DSC from the input's own lines, the picture f
 **An input's link is shown only while it receives.** A port that keeps retraining (no monitor on the output, or a
 flaky cable) logs `Rx FRL 0->0` on each power-up, which reads as TMDS; until the input logs `RxReceiving`, its link,
 FRL rate and DSC are shown as unknown.
+
+## Link health
+
+> Agreed by the owner on 2026-12-09: the contract (`OutputSink.failing`, `outputFailure`, `InputSource.noVideo`,
+> `output.failing`), the CLI scenarios (`src/cli/scenarios/features/link-health.feature`) and the UI.
+
+Why: on 2026-12-09 test-kvms output couldnt train its HDMI 2.1 link to the monitor from 09:29 (`FRL2 Fail` every
+~0.6 s) while WebKVM showed it transmitting; overnight, input 1 retried every 5 s while fortresss display slept.
+## Link health
+
+> Agreed by the owner on 2026-12-09: the contract (`OutputSink.failing`, `outputFailure`, `InputSource.noVideo`,
+> `output.failing`), the CLI scenarios (`src/cli/scenarios/features/link-health.feature`) and the UI.
+
+Why: on 2026-12-09 test-kvm's output couldn't train its HDMI 2.1 link to the monitor from 09:29 (`FRL2 Fail` every
+~0.6 s) while WebKVM showed it transmitting; overnight, input 1 retried every 5 s while fortress's display slept.
+
+| Area | Decision |
+| --- | --- |
+| Output failing | 3 `Port4:FRLn Fail` with no `FRLn Success` or `Normal TMDS setup` between; a normal retrain logs one. Ends on `FRLn Success`, `Normal TMDS setup` or `PlugTxReset`; the retry's own lines and a `Routing Change` don't end it. Reason `Can't reach the monitor`, hint `Power-cycle the monitor or replug its HDMI.` |
+| TMDS output | Not checked: no stored log has a TMDS training failure line. |
+| No video | 3 `PortN:RxHpd Toggled` with no `PlugRxInputLock`, `RxReceiving` or `Routing Change` between; an awake PC logged 1, at most 2. Ends on a lock or `PlugRxReset`. Not a fault: no event, no warning. |
+| Signal check | `pending` while the active input has no video or the output is failing. |
+| Events | `output.failing` when an output starts failing; its end shows in `switch.state`. |
+| UI | Failing: the warning icon, the reason in place of the signal, the hint under it. No video: the input's label faint, `No video · PC asleep?` in place of the active input's signal. |
+| CLI | `OUTPUT  failing: <reason>. <hint>` under the table; an input with no video reads `no video`, without the hint. |

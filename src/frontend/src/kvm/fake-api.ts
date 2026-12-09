@@ -79,6 +79,7 @@ export function testSwitch(id: string, key: string, values: Partial<KvmSwitch> =
     inputs,
     output: "transmitting",
     outputSignal: unknownSignal,
+    outputFailure: null,
     signalCheck: null,
     ...values,
   };

@@ -17,9 +17,19 @@ namespace Olve.WebKVM.Switches;
 /// until the output tells them again; an input's power down forgets its signal, and the active input's the output's. The timing line
 /// (<c>118:1,1,0,1920,…</c>) isn't read: with FRL and DSC its fields are zeros.
 /// </para>
+/// <para>
+/// Retries that never succeed (test-kvm, 2026-12-09): an input whose PC sleeps powers down and up about every 5 s,
+/// each round ending <c>RxHpd Toggled</c> without a lock; an output that can't train its link to the monitor logs
+/// <c>FRLn Fail</c> about every 0.6 s. <see cref="Repeats"/> of either, with no lock or trained link between, shows
+/// <see cref="InputSource.NoVideo"/> or <see cref="OutputSink.Failing"/>, which the retry's own lines don't change. A
+/// normal retrain logs one <c>FRLn Fail</c> before <c>FRLn Success</c>, and an awake PC at most two toggles.
+/// </para>
 /// </summary>
 public static partial class SignalParser
 {
+    /// <summary>How many failed retries in a row show an input with no video, or a failing output.</summary>
+    public const int Repeats = 3;
+
     private const int OutputPort = 4;
 
     /// <summary>The signals after <paramref name="line"/>, the active input unknown.</summary>
@@ -40,13 +50,23 @@ public static partial class SignalParser
                 return signals;
             }
 
-            var after = signals.WithSource(InputOf(port), InputSource.None).WithSignal(InputOf(port), VideoSignal.Unknown);
-            return InputOf(port) == activeInput ? after with { OutputSignal = VideoSignal.Unknown } : after;
+            var downInput = InputOf(port);
+            var kept = signals.SourceOf(downInput) == InputSource.NoVideo ? InputSource.NoVideo : InputSource.None;
+            var after = signals.WithSource(downInput, kept).WithSignal(downInput, VideoSignal.Unknown);
+            return downInput == activeInput ? after with { OutputSignal = VideoSignal.Unknown } : after;
         }
 
         if (RoutingChange().IsMatch(line))
         {
-            return signals with { OutputSignal = VideoSignal.Unknown };
+            return signals with { OutputSignal = VideoSignal.Unknown, Toggles1 = 0, Toggles2 = 0, Toggles3 = 0, Toggles4 = 0 };
+        }
+
+        if (HpdToggled().Match(line) is { Success: true } toggled)
+        {
+            var toggledInput = InputOf(PortOf(toggled));
+            var toggles = Math.Min(signals.TogglesOf(toggledInput) + 1, Repeats);
+            var counted = signals.WithToggles(toggledInput, toggles);
+            return toggles == Repeats ? counted.WithSource(toggledInput, InputSource.NoVideo) : counted;
         }
 
         var video = Video(signals, line);
@@ -66,11 +86,13 @@ public static partial class SignalParser
         if (eventPort == OutputPort)
         {
             var output = signals with { Output = Output(signals.Output, token) };
-            return token == "PlugTxReset" ? output with { OutputSignal = VideoSignal.Unknown } : output;
+            return token == "PlugTxReset" ? output with { OutputSignal = VideoSignal.Unknown, OutputFails = 0 } : output;
         }
 
         var input = InputOf(eventPort);
-        return signals.WithSource(input, Source(signals.SourceOf(input), token));
+        var source = Source(signals.SourceOf(input), token);
+        var sourced = signals.WithSource(input, source);
+        return source is InputSource.Receiving or InputSource.None ? sourced.WithToggles(input, 0) : sourced;
     }
 
     // The signal lines; null for any other line.
@@ -103,12 +125,18 @@ public static partial class SignalParser
         if (FrlSuccess().Match(line) is { Success: true } frl)
         {
             var rate = frl.Groups["rate"].Value[0] - '0';
-            return signals with { OutputSignal = signals.OutputSignal with { Link = LinkMode.Frl, FrlRate = rate } };
+            return Trained(signals) with { OutputSignal = signals.OutputSignal with { Link = LinkMode.Frl, FrlRate = rate } };
         }
 
         if (NormalTmds().IsMatch(line))
         {
-            return signals with { OutputSignal = signals.OutputSignal with { Link = LinkMode.Tmds, FrlRate = null } };
+            return Trained(signals) with { OutputSignal = signals.OutputSignal with { Link = LinkMode.Tmds, FrlRate = null } };
+        }
+
+        if (FrlFail().IsMatch(line))
+        {
+            var fails = Math.Min(signals.OutputFails + 1, Repeats);
+            return signals with { OutputFails = fails, Output = fails == Repeats ? OutputSink.Failing : signals.Output };
         }
 
         if (OutputRate().IsMatch(line))
@@ -135,6 +163,14 @@ public static partial class SignalParser
         return null;
     }
 
+    // The output's link trained: a failing output transmits again.
+    private static SwitchSignals Trained(SwitchSignals signals) =>
+        signals with
+        {
+            OutputFails = 0,
+            Output = signals.Output == OutputSink.Failing ? OutputSink.Transmitting : signals.Output,
+        };
+
     private static SwitchSignals Update(SwitchSignals signals, int port, Func<VideoSignal, VideoSignal> change) =>
         port == OutputPort
             ? signals with { OutputSignal = change(signals.OutputSignal) }
@@ -144,6 +180,9 @@ public static partial class SignalParser
         token switch
         {
             "PlugRxReset" => InputSource.None,
+
+            // A source with no video passes through these on every retry.
+            "PlugRxDetect" or "PlugRxPlugged" or "RxFreerun" when current == InputSource.NoVideo => current,
             "PlugRxDetect" or "PlugRxPlugged" => InputSource.Detected,
             "PlugRxInputLock" or "PlugRxStable" or "RxReceiving" => InputSource.Receiving,
 
@@ -156,6 +195,9 @@ public static partial class SignalParser
         token switch
         {
             "PlugTxReset" => OutputSink.None,
+
+            // A failing output's retry passes through these on every round.
+            "PlugTxVideoUnlocked" or "PlugTxTransmitVideo" or "PlugTxStable" when current == OutputSink.Failing => current,
             "PlugTxHpdAntiDither" or "PlugTxEnableTxCore" or "PlugTxEdid" or "PlugTxEdidManage"
                 when current is OutputSink.Unknown or OutputSink.None => OutputSink.Connected,
             "PlugTxVideoUnlocked" => OutputSink.Connected,
@@ -187,6 +229,12 @@ public static partial class SignalParser
 
     [GeneratedRegex("^Port4:FRL(?<rate>[1-6]) Success")]
     private static partial Regex FrlSuccess();
+
+    [GeneratedRegex(@"^Port4:FRL[1-6] Fail\s*$")]
+    private static partial Regex FrlFail();
+
+    [GeneratedRegex("^Port(?<port>[0-3]):RxHpd Toggled")]
+    private static partial Regex HpdToggled();
 
     [GeneratedRegex("^Port4:Normal TMDS setup")]
     private static partial Regex NormalTmds();

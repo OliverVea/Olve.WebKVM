@@ -22,6 +22,24 @@ public sealed record SwitchSignals(InputSource Input1, InputSource Input2, Input
     public VideoSignal OutputSignal { get; init; } = VideoSignal.Unknown;
 
     /// <summary>
+    /// Each input's <c>RxHpd Toggled</c> since it last locked or the switch last routed; it shows
+    /// <see cref="InputSource.NoVideo"/> at <see cref="SignalParser.Repeats"/>, where the count stops.
+    /// </summary>
+    public int Toggles1 { get; init; }
+
+    public int Toggles2 { get; init; }
+
+    public int Toggles3 { get; init; }
+
+    public int Toggles4 { get; init; }
+
+    /// <summary>
+    /// The output's <c>FRLn Fail</c> since its link last trained; it shows <see cref="OutputSink.Failing"/> at
+    /// <see cref="SignalParser.Repeats"/>, where the count stops.
+    /// </summary>
+    public int OutputFails { get; init; }
+
+    /// <summary>
     /// The output's signal has settled: it transmits, and its link mode is told. Both lock sequences pass through
     /// passing values first (<c>Rx FRL 0->0</c>, <c>Rate 2->0</c>), so nothing is judged before this.
     /// </summary>
@@ -44,6 +62,26 @@ public sealed record SwitchSignals(InputSource Input1, InputSource Input2, Input
             2 => this with { Input2 = source },
             3 => this with { Input3 = source },
             4 => this with { Input4 = source },
+            _ => this,
+        };
+
+    public int TogglesOf(int input) =>
+        input switch
+        {
+            1 => Toggles1,
+            2 => Toggles2,
+            3 => Toggles3,
+            4 => Toggles4,
+            _ => 0,
+        };
+
+    public SwitchSignals WithToggles(int input, int toggles) =>
+        input switch
+        {
+            1 => this with { Toggles1 = toggles },
+            2 => this with { Toggles2 = toggles },
+            3 => this with { Toggles3 = toggles },
+            4 => this with { Toggles4 = toggles },
             _ => this,
         };
 

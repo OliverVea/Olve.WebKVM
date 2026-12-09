@@ -11,6 +11,9 @@ public enum InputSource
     /// <summary>A source is plugged in but sends no picture.</summary>
     Detected,
 
+    /// <summary>A source keeps training the link but never sends a picture, usually a PC whose display sleeps.</summary>
+    NoVideo,
+
     /// <summary>The input receives a picture.</summary>
     Receiving,
 }

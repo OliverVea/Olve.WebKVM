@@ -83,6 +83,7 @@ public sealed class SignalEventTests : IDisposable
         Contract.SwitchStateEvent s => $"switch.state {s.SignalCheck?.Status.ToString() ?? "-"}",
         Contract.MachineChangedEvent m => $"machine.changed {string.Join(",", m.SignalChecks.Select(c => c.Status))}",
         Contract.SignalDegradedEvent d => $"signal.degraded {string.Join("; ", d.Mismatches.Select(x => x.Reason))}",
+        Contract.OutputFailingEvent o => $"output.failing {o.Reason}",
         _ => e.GetType().Name,
     };
 
@@ -100,6 +101,26 @@ public sealed class SignalEventTests : IDisposable
 
         await Assert.That(string.Join(" | ", degraded)).IsEqualTo("switch.state Degraded | machine.changed Degraded | signal.degraded 4:2:0 instead of 4:4:4; TMDS instead of FRL; no DSC instead of DSC");
         await Assert.That(string.Join(" | ", again)).IsEqualTo("switch.state Degraded");
+    }
+
+    [Test]
+    public async Task AFailingOutput_SendsTheSwitch_ThenOutputFailing_Once()
+    {
+        _machines.Set(_fortress);
+        Observe(Frl444);
+        _ = Drain();
+        var failing = new[] { "Port4:FRL2 Fail", "Port4:FRL2 Fail", "Port4:FRL2 Fail" }.Aggregate(Frl444, (s, l) => SignalParser.Apply(s, l, 1));
+
+        Observe(failing);
+        var started = Events();
+        Observe(failing with { Input2 = InputSource.Receiving });
+        var again = Events();
+        Observe(SignalParser.Apply(failing, "Port4:FRL2 Success", 1));
+        var ended = Events();
+
+        await Assert.That(started).IsEqualTo("switch.state Pending | machine.changed Pending | output.failing Can't reach the monitor");
+        await Assert.That(again).IsEqualTo("switch.state Pending");
+        await Assert.That(ended).IsEqualTo("switch.state Ok | machine.changed Ok");
     }
 
     [Test]

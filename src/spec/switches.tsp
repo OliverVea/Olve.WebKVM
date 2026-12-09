@@ -151,13 +151,18 @@ model SwitchSettings {
  * - `unknown`: nothing told: the switch sends no serial log (the USB switch, or a XIAO that doesn't read it), or its
  *   controller hasn't spoken of this input since the service connected to the XIAO or the switch powered on.
  * - `none`: no source detected: nothing plugged in, or what is plugged in has no power.
- * - `detected`: a source is plugged in but sends no picture: asleep, or off with its port still powered.
+ * - `detected`: a source is plugged in but sends no picture: off with its port still powered, or not yet trained.
+ * - `noVideo`: a source keeps training the link but never sends a picture, usually a PC whose display sleeps: the
+ *   input logged `RxHpd Toggled` 3 times with no `PlugRxInputLock`, `RxReceiving` or `Routing Change` between (the
+ *   KC-KVM842 retries about every 5 s). The retry's own lines (`Power Down`, `PlugRxDetect`, `PlugRxPlugged`) don't
+ *   end it; `PlugRxInputLock` or `RxReceiving` (`receiving`) and `PlugRxReset` (`none`) do. Not a fault.
  * - `receiving`: the input receives a picture.
  */
 enum InputSource {
   `unknown`,
   none,
   detected,
+  noVideo,
   receiving,
 }
 
@@ -168,12 +173,27 @@ enum InputSource {
  * - `none`: no monitor on the output.
  * - `connected`: a monitor is on the output; no picture goes out to it.
  * - `transmitting`: a picture goes out to the monitor.
+ * - `failing`: a monitor is on the output, but the link to it doesn't train: the output logged `FRLn Fail` 3 times
+ *   with no `FRLn Success` or `Normal TMDS setup` between (a single `Fail` before `Success` is a normal retrain). The
+ *   retry's own lines (`PlugTxVideoUnlocked`, `PlugTxTransmitVideo`, `PlugTxStable`) and a `Routing Change` don't end
+ *   it; `FRLn Success` or `Normal TMDS setup` (`transmitting`) and `PlugTxReset` (`none`) do. Only an FRL link is
+ *   checked: no KC-KVM842 log seen so far has a TMDS training failure line.
  */
 enum OutputSink {
   `unknown`,
   none,
   connected,
   transmitting,
+  failing,
+}
+
+/** Why a switch's output is `failing`, and what usually brings it back. */
+model OutputFailure {
+  /** `Can't reach the monitor`. */
+  reason: string;
+
+  /** `Power-cycle the monitor or replug its HDMI.` */
+  hint: string;
 }
 
 /** One input of a switch: its label, its source and its signal. */
@@ -208,6 +228,9 @@ model KvmSwitch {
 
   /** The output's monitor; observed as the sources are. */
   output: OutputSink;
+
+  /** While `output` is `failing`: why, and what usually brings it back; null otherwise. */
+  outputFailure: OutputFailure | null;
 
   /**
    * What the serial log last told of the signal out to the monitor: the active input's picture, on the output's own
