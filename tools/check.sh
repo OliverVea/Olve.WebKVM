@@ -86,7 +86,9 @@ fi
 
 if has cli; then
   step "cli"
-  # The scenarios skip here (no server): tools/api-image.sh and beta-test run them.
+  # The scenarios skip here (no server): tools/api-image.sh and beta-test run them. wkvm imports
+  # src/olve/ (its login signs in through olve's signIn), so olve's dependencies come first.
+  (cd src/olve && deps)
   (cd src/cli && deps && bun run format:check && bun run typecheck && bun test)
 fi
 
