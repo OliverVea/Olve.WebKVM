@@ -33,7 +33,7 @@ wkvm login [--device | --browser] [--api-url <url>] [--profile <name>]   # OIDC 
 wkvm login --check [--profile <name>]       # is the login good? asks the server: the user and instance (0), or run wkvm login (1)
 wkvm logout
 wkvm profile list                           # the profiles in ~/.wkvm: instance, logged in, selected
-wkvm update                                 # replace this wkvm with the profile's server build
+wkvm update [--olve-only]                   # replace this wkvm, then the olve beside it, with the profile's server build
 
 # daily use (shortcuts)
 wkvm switches                               # = wkvm switch list
@@ -181,7 +181,9 @@ As `reg` does it (not `pl`'s GitHub releases):
   - Windows: `irm https://kvm-private.ovea.pro/install.ps1 | iex` installs to
     `%LOCALAPPDATA%\Programs\wkvm\wkvm.exe` (`WKVM_INSTALL_DIR` overrides) and adds it to the user PATH.
   - Linux/macOS: `curl -fsSL https://kvm-private.ovea.pro/install.sh | sh` installs to `~/.local/bin/wkvm`.
-  - `wkvm update` replaces the binary with the profile's server build.
+  - `wkvm update` replaces the binary with the profile's server build, then the `olve` beside it (so olve never
+    lags); `--olve-only` replaces olve alone, which is how `olve update` updates through wkvm. `olve update --all`
+    runs `wkvm update` with every other Olve CLI's (`src/olve/README.md`, "Updating").
 - The pipeline needs no new step. `test` (`tools/check.sh --full`) gains the CLI's `format:check`, `typecheck` and
   `bun test`, and the image build compiles the binaries.
 
