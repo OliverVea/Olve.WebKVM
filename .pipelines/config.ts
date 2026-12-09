@@ -110,6 +110,18 @@ const dexGitHub = <const N extends string>(stage: string, clientSecret: Secret<N
 export const DEX_BETA = dexGitHub('Beta', DEX_GITHUB_SECRET_BETA);
 export const DEX_PROD = dexGitHub('Prod', DEX_GITHUB_SECRET_PROD);
 
+// beta-test's machine token, from the BETA_TOKEN secret: deploy-beta passes it to the chart, which sets
+// Auth:Tokens:beta-test to its sha256. null = unset (then target.beta.set may give the hash itself).
+export const BETA_TEST = config(
+  'betaTest',
+  "beta-test's machine token on beta: `token: { secret: BETA_TOKEN }`; deploy-beta sets the hash.",
+  z
+    .object({ token: secretRef(BETA_TOKEN) })
+    // null, not undefined, when unset: an undefined entry isn't delivered to the deploy step.
+    .nullable()
+    .default(null),
+);
+
 export const AUTH = config('auth', 'How users sign in to the deployed service.', Auth);
 
 const stageOverrides = {

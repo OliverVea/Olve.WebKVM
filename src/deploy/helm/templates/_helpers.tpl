@@ -53,6 +53,11 @@ The server's settings: .Values.config, with .Values.auth (when set) mapped onto 
 {{- fail (printf "auth.mode must be none or dex, got %q" $mode) -}}
 {{- end -}}
 {{- end -}}
+{{- range $name, $token := (.Values.machineTokens | default dict) -}}
+{{- if $token -}}
+{{- $_ := set $c (printf "Auth__Tokens__%s" $name) (sha256sum $token) -}}
+{{- end -}}
+{{- end -}}
 {{- if not (or (get $c "Auth__Authority") (get $c "Auth__SigningKey") (eq (toString (get $c "Auth__Disable")) "true")) -}}
 {{- fail "auth is not configured: set auth (mode none or dex) or config.Auth__*" -}}
 {{- end -}}

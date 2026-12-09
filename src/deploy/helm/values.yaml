@@ -83,6 +83,11 @@ config:
   # The origin the install scripts download wkvm from (PublicUrl). values-beta.yaml has beta's.
   PublicUrl: "https://kvm-private.ovea.pro"
 
+# Machine tokens by name, in plain text: the chart sets config.Auth__Tokens__<name> to each one's sha256
+# (hex), so only the hash reaches the pod. The pipeline sets beta-test on beta from its BETA_TOKEN secret
+# (the betaTest config). Empty = none, or config.Auth__Tokens__* as given.
+machineTokens: {}
+
 # Extra env vars from existing Secrets: [{ name: <secret>, optional: <bool>, envMap: { <ENV_VAR>: <key> } }].
 # `optional: true` lets the pod start without the Secret (the env vars are then unset).
 # The XIAOs' ESPHome web server credentials (Kvm:EspHome, the same pair as the ESPHome web_server auth): a

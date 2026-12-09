@@ -2,6 +2,8 @@
 import { pipeline, steps, type ConfigRef } from '@olivervea/pipelines';
 import {
   AUTH,
+  BETA_TEST,
+  BETA_TOKEN,
   DEX_BETA,
   DEX_GITHUB_SECRET_BETA,
   DEX_GITHUB_SECRET_PROD,
@@ -31,6 +33,18 @@ const deploy = (stage: keyof typeof DEX, target: { auth: ConfigRef }) =>
     healthPath: '/health',
     timeoutSeconds: 900,
   }) as const;
+// Beta also gets beta-test's machine token (betaTest: the chart hashes it into Auth:Tokens:beta-test).
+const deployBeta = (target: { auth: ConfigRef }) => {
+  const base = deploy('beta', target);
+  return {
+    ...base,
+    inlineValues: [
+      ...base.inlineValues,
+      { machineTokens: { 'beta-test': BETA_TEST.token } },
+    ],
+    secrets: [...base.secrets, BETA_TOKEN],
+  } as const;
+};
 const describeDeploy = (stage: string) =>
   `Deploys this run's image to the ${stage} target with Helm and checks its health.`;
 
@@ -57,7 +71,7 @@ let app = pipeline({
     ssh: (p, beta) =>
       p.stage(
         steps.helmDeployOverSsh({
-          ...deploy('beta', beta),
+          ...deployBeta(beta),
           name: 'deploy-beta',
           description: describeDeploy('beta'),
           target: beta,
@@ -67,7 +81,7 @@ let app = pipeline({
     inCluster: (p, beta) =>
       p.stage(
         steps.helmDeployInCluster({
-          ...deploy('beta', beta),
+          ...deployBeta(beta),
           name: 'deploy-beta',
           description: describeDeploy('beta'),
           target: beta,
