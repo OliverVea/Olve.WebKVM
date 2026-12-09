@@ -45,6 +45,8 @@ function central() {
           expires_in: 3600,
         },
       };
+    if (req.path === '/api/switches' && !req.headers.get('authorization'))
+      return { status: 401, body: {} };
     if (req.path === '/api/switches') return { body: { items: [] } };
     return { status: 404, body: {} };
   });
@@ -132,7 +134,7 @@ describe('an instance on the central Dex', () => {
     expect(session(home).issuers[CENTRAL].login.refreshToken).toBe('rt-2');
   });
 
-  test('without a session, a command says to run olve login', async () => {
+  test('without a session, a command goes without a token and the 401 says to log in', async () => {
     const home = mkdtempSync(join(tmpdir(), 'wkvm-shared-'));
     const { fetch } = central();
     writeFileSync(
@@ -147,9 +149,28 @@ describe('an instance on the central Dex', () => {
     const out = await wkvm(['login', '--check'], { fetch, home });
 
     expect(out.code).toBe(1);
-    expect(out.stderr).toContain(
-      // The only issuer the session knows: olve login needs no --issuer.
-      `Not signed in to ${CENTRAL}. Run \`olve login\`.`,
+    expect(out.stderr).toContain(`Run \`wkvm login\``);
+  });
+
+  test('a profile the session does not cover yet can still log in: the auth config needs no token', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'wkvm-shared-'));
+    const { fetch } = central();
+    signIn(home, ['some-other-service']);
+    writeFileSync(
+      join(home, '.wkvm'),
+      JSON.stringify({
+        profiles: {
+          default: { apiUrl: API, shared: { issuer: CENTRAL, audience: 'olve-webkvm' } },
+        },
+      }),
     );
+
+    const out = await wkvm(['login', '--device'], { fetch, home });
+
+    expect(out.code).toBe(0);
+    expect(out.stdout).toContain('signed in as OliverVea');
+    expect(session(home).issuers[CENTRAL].login.audiences).toContain('olve-webkvm');
+    const after = await wkvm(['login', '--check'], { fetch, home });
+    expect(after.code).toBe(0);
   });
 });
