@@ -14,6 +14,26 @@ function central() {
   return fakeFetch((req) => {
     if (req.url === `${API}/api/auth-config`)
       return { body: { authority: CENTRAL, clientId: 'olve-webkvm', scopes: 'openid' } };
+    if (req.url === `${CENTRAL}/.well-known/openid-configuration`)
+      return {
+        body: {
+          issuer: CENTRAL,
+          authorization_endpoint: `${CENTRAL}/auth`,
+          token_endpoint: `${CENTRAL}/token`,
+          device_authorization_endpoint: `${CENTRAL}/device/code`,
+        },
+      };
+    // The audience check's probe: a page, not a redirect back with an error, so nothing is refused.
+    if (req.url.startsWith(`${CENTRAL}/auth?`)) return { body: {} };
+    if (req.url === `${CENTRAL}/device/code`)
+      return {
+        body: {
+          device_code: 'dc-1',
+          user_code: 'ABCD-EFGH',
+          verification_uri: `${CENTRAL}/device`,
+          interval: 1,
+        },
+      };
     if (req.url === `${CENTRAL}/token`)
       return {
         body: {
@@ -60,31 +80,42 @@ function signIn(home: string, audiences: string[]) {
 }
 
 describe('an instance on the central Dex', () => {
-  test('wkvm login records it in the profile and the Olve session, and says to run olve login', async () => {
+  test('wkvm login on an instance the session does not cover signs in itself: one command', async () => {
     const home = mkdtempSync(join(tmpdir(), 'wkvm-shared-'));
     const { fetch, requests } = central();
 
-    const out = await wkvm(['login', '--url', API, '--profile', 'beta'], { fetch, home });
+    const out = await wkvm(['login', '--url', API, '--profile', 'beta', '--device'], {
+      fetch,
+      home,
+    });
 
-    expect(out.code).toBe(1);
+    expect(out.code).toBe(0);
     expect(out.stderr).toContain(
-      `signs in through the Olve session for ${CENTRAL}, which does not cover it yet. Run \`olve login --issuer ${CENTRAL}\`.`,
+      `signs in through the Olve session for ${CENTRAL}, which does not cover it yet: signing in.`,
     );
-    expect(requests.map((r) => r.url)).toEqual([`${API}/api/auth-config`]);
+    expect(out.stderr).toContain('ABCD-EFGH');
+    expect(out.stdout).toContain('signed in as OliverVea');
+    const device = requests.find((r) => r.url === `${CENTRAL}/device/code`)!;
+    expect(new URLSearchParams(String(device.body)).get('scope')).toBe(
+      'openid profile email groups offline_access audience:server:client_id:olve-webkvm',
+    );
     const profile = JSON.parse(readFileSync(join(home, '.wkvm'), 'utf8')).profiles.beta;
     expect(profile).toEqual({
       apiUrl: API,
       auth: null,
       shared: { issuer: CENTRAL, audience: 'olve-webkvm' },
     });
-    expect(session(home).issuers[CENTRAL].seen).toEqual(['olve-webkvm']);
+    const entry = session(home).issuers[CENTRAL];
+    expect(entry.seen).toEqual(['olve-webkvm']);
+    expect(entry.login.audiences).toEqual(['olve-webkvm']);
+    expect(entry.login.flow).toBe('device');
   });
 
   test('once olve login covers it, commands use a token narrowed to its audience', async () => {
     const home = mkdtempSync(join(tmpdir(), 'wkvm-shared-'));
     const { fetch, requests } = central();
-    await wkvm(['login', '--url', API], { fetch, home });
     signIn(home, ['olve-webkvm']);
+    await wkvm(['login', '--url', API], { fetch, home });
 
     const login = await wkvm(['login'], { fetch, home });
     expect(login.code).toBe(0);
@@ -104,13 +135,21 @@ describe('an instance on the central Dex', () => {
   test('without a session, a command says to run olve login', async () => {
     const home = mkdtempSync(join(tmpdir(), 'wkvm-shared-'));
     const { fetch } = central();
-    await wkvm(['login', '--url', API], { fetch, home });
+    writeFileSync(
+      join(home, '.wkvm'),
+      JSON.stringify({
+        profiles: {
+          default: { apiUrl: API, shared: { issuer: CENTRAL, audience: 'olve-webkvm' } },
+        },
+      }),
+    );
 
     const out = await wkvm(['login', '--check'], { fetch, home });
 
     expect(out.code).toBe(1);
     expect(out.stderr).toContain(
-      `Not signed in to ${CENTRAL}. Run \`olve login --issuer ${CENTRAL}\`.`,
+      // The only issuer the session knows: olve login needs no --issuer.
+      `Not signed in to ${CENTRAL}. Run \`olve login\`.`,
     );
   });
 });
