@@ -30,7 +30,6 @@ resources:
 #                                    # public static client with https://<host>/callback as a redirect URI
 #     clientId: olve-webkvm    # the SPA's public client; default the chart name
 #     allow: { users: [<github login>], orgs: [<org or org:team>], emails: [], subjects: [] }
-#   mode: authentik, authority, audience, frontendAuthority?, frontendAudience?
 # Required, here or as config.Auth__*: the chart refuses to render without auth, and dex without allow.
 # The pipeline sets it from its `auth` config (per target with target.<stage>.auth).
 auth: {}
