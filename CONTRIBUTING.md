@@ -398,8 +398,8 @@ A fresh deploy needs, per namespace:
     `_PROD`), its client secret as that pipeline secret. The chart renders the Secret Dex reads; each
     deploy reads only its own stage's;
   - a `/dex` route on the app's host in `Olve.Homelab`, to the `olve-webkvm-dex` Service, port 5556.
-  `bundled: false` uses an existing Dex at `issuer` instead, and needs neither (the two `DEX_GITHUB_SECRET_*`
-  secrets must still be set, to anything, since the deploys declare them): that Dex must list
+  `bundled: false` uses an existing Dex at `issuer` instead, and needs neither (leave `dexBeta` / `dexProd`
+  and the two `DEX_GITHUB_SECRET_*` secrets unset): that Dex must list
   `clientId` (default `olve-webkvm`) as a public static client with `https://<host>/callback` as a
   redirect URI, and load GitHub groups if `allow.orgs` is set. beta-test then checks discovery at `issuer`.
 - **The device link's LAN host.** Devices reach the service on the LAN, not over Tailscale: an Olve.Homelab `apps`
