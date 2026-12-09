@@ -35,9 +35,8 @@ public static class AuthenticationConfiguration
 
                 options.Authority = authority;
 
-                // The SPA may log in as its own client (with Dex: a second static client; with Authentik:
-                // a second, public provider), so its tokens can carry another `iss` and `aud`. Trust both:
-                // the SPA is this API's own frontend.
+                // The SPA may log in as its own client (with Dex: a second static client), so its tokens
+                // can carry another `iss` and `aud`. Trust both: the SPA is this API's own frontend.
                 var validIssuers = new[] { authority, frontendAuthority }
                     .Where(v => !string.IsNullOrWhiteSpace(v))
                     .Distinct()

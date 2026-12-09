@@ -89,13 +89,6 @@ const Auth = z.discriminatedUnion('mode', [
       .prefault({})
       .describe('Who may use the service; the chart refuses dex mode without an entry.'),
   }),
-  z.object({
-    mode: z.literal('authentik'),
-    authority: z.url(),
-    audience: z.string(),
-    frontendAuthority: z.url().optional(),
-    frontendAudience: z.string().optional(),
-  }),
 ]);
 
 // The bundled Dex's GitHub OAuth app per stage (callback URL <issuer>/callback). The chart renders its

@@ -17,7 +17,6 @@ The Secret holding the bundled Dex's GitHub app credentials: the chart's own fro
 The server's settings: .Values.config, with .Values.auth (when set) mapped onto Auth__*. As YAML, for fromYaml.
   mode: none                       # Auth__Disable=true: every endpoint is anonymous
   mode: dex, issuer, bundled?, clientId?, frontendClientId?, allow: { subjects, users, orgs, emails }
-  mode: authentik, authority, audience, frontendAuthority?, frontendAudience?
 */}}
 {{- define "app.config" -}}
 {{- $c := deepCopy (.Values.config | default dict) -}}
@@ -50,17 +49,12 @@ The server's settings: .Values.config, with .Values.auth (when set) mapped onto 
 {{- $_ := set $c (printf "Auth__Allow__%s__%d" (title $kind) $i) $v -}}
 {{- end -}}
 {{- end -}}
-{{- else if eq $mode "authentik" -}}
-{{- $_ := set $c "Auth__Authority" .authority -}}
-{{- $_ := set $c "Auth__Audience" .audience -}}
-{{- with .frontendAuthority }}{{ $_ := set $c "Auth__FrontendAuthority" . }}{{ end -}}
-{{- with .frontendAudience }}{{ $_ := set $c "Auth__FrontendAudience" . }}{{ end -}}
 {{- else if $mode -}}
-{{- fail (printf "auth.mode must be none, dex or authentik, got %q" $mode) -}}
+{{- fail (printf "auth.mode must be none or dex, got %q" $mode) -}}
 {{- end -}}
 {{- end -}}
 {{- if not (or (get $c "Auth__Authority") (get $c "Auth__SigningKey") (eq (toString (get $c "Auth__Disable")) "true")) -}}
-{{- fail "auth is not configured: set auth (mode none, dex or authentik) or config.Auth__*" -}}
+{{- fail "auth is not configured: set auth (mode none or dex) or config.Auth__*" -}}
 {{- end -}}
 {{- toYaml $c -}}
 {{- end -}}
