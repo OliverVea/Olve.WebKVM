@@ -61,6 +61,7 @@ const switches = [
     inputs: inputs(['Workstation', 'Laptop', 'Mini PC', null], receiving, 2),
     output: 'transmitting',
     outputSignal: deskOutput,
+    outputFailure: null,
     signalCheck: null,
   },
   {
@@ -84,6 +85,7 @@ const switches = [
     ),
     output: 'unknown',
     outputSignal: unknownSignal,
+    outputFailure: null,
     signalCheck: null,
   },
   {
@@ -98,6 +100,7 @@ const switches = [
     inputs: inputs(['Workstation', 'Laptop', 'Mini PC', null], receiving),
     output: 'transmitting',
     outputSignal: unknownSignal,
+    outputFailure: null,
     signalCheck: null,
   },
 ];

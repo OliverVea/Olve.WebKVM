@@ -60,9 +60,12 @@ export function checkText(check: SignalCheck): string {
   return `degraded: ${reasons}. ${hints}`;
 }
 
-/** `switch get`'s lines under the table: the signal, and the check when a machine expects one. */
+/** `switch get`'s lines under the table: the signal, a failing output, and the check when a machine expects one. */
 export function switchSignalLines(sw: KvmSwitch, machines: readonly Machine[]): string[] {
   const lines = [`SIGNAL  ${signalText(activeSignal(sw))}`];
+  if (sw.outputFailure) {
+    lines.push(`OUTPUT  failing: ${sw.outputFailure.reason}. ${sw.outputFailure.hint}`);
+  }
   const check = sw.signalCheck;
   if (check) {
     const machine =

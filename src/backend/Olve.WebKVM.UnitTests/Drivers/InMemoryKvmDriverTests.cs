@@ -45,7 +45,7 @@ public sealed class InMemoryKvmDriverTests : IDisposable
     }
 
     [Test]
-    public async Task Simulating_SendsTheControllersBootLog_SourcesOnInputs1To3AndAMonitor()
+    public async Task Simulating_SendsTheControllersBootLog_SourcesOnInputs1To3_NoVideoOn4_AndAMonitor()
     {
         var driver = InMemoryKvmDriver.Simulating(_time);
         await using var events = driver.StreamEventsAsync(Kvm, _timeout.Token).GetAsyncEnumerator(_timeout.Token);
@@ -55,8 +55,9 @@ public sealed class InMemoryKvmDriverTests : IDisposable
         await Assert.That(read[0]).IsEqualTo(new KvmStateChanged(new KvmState(KvmPower.On, 1)));
         var lines = read.OfType<KvmLogLine>().ToList();
         await Assert.That(lines.Select(l => l.Sequence)).IsEquivalentTo(lines.Select((_, i) => (long?)(i + 1)));
-        await Assert.That(lines.Select(l => l.Text).Aggregate(SwitchSignals.Unknown, SignalParser.Apply))
-            .IsEqualTo(new SwitchSignals(InputSource.Receiving, InputSource.Receiving, InputSource.Receiving, InputSource.None, OutputSink.Transmitting));
+        var signals = lines.Select(l => l.Text).Aggregate(SwitchSignals.Unknown, SignalParser.Apply);
+        await Assert.That((signals.Input1, signals.Input2, signals.Input3, signals.Input4, signals.Output))
+            .IsEqualTo((InputSource.Receiving, InputSource.Receiving, InputSource.Receiving, InputSource.NoVideo, OutputSink.Transmitting));
     }
 
     [Test]

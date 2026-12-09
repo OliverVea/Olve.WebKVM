@@ -28,9 +28,10 @@ export function pill(kvmSwitch: KvmSwitch, switching: boolean): string {
 /**
  * `<switch-list>` — a card per switch: its name, its key and its state, and a button per input. The active input
  * is pressed; the input being switched to pulses; an input with no source detected is dashed and faint, and still
- * switches. Under the buttons, while the switch is on, the active input's HDMI signal; when it falls short of what the
- * machine on that input expects, a warning icon by the pill, a row per mismatch and the fix. A refused or failed
- * request says why under them.
+ * switches; an input with no video (a sleeping PC) has a faint label. Under the buttons, while the switch is on, the
+ * active input's HDMI signal, or `No video · PC asleep?`; when it falls short of what the machine on that input
+ * expects, a warning icon by the pill, a row per mismatch and the fix. A failing output shows the warning icon, its
+ * reason in place of the signal and the fix. A refused or failed request says why under them.
  */
 export class SwitchList extends LiveElement {
   static readonly tagName = "switch-list";
@@ -68,6 +69,8 @@ export class SwitchList extends LiveElement {
       .mis .v { color: var(--warn); font-weight: 600; }
       .mis .x { color: var(--faint); font-weight: 400; }
       .fix { margin: 6px 0 0; font-size: .76rem; color: var(--muted); }
+      .inbtn.novideo .lab, .inbtn.novideo[aria-pressed="true"] .lab { color: var(--faint); }
+      .sig.out { color: var(--warn); font-weight: 600; }
       @keyframes pulse {
         0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--busy) 50%, transparent); border-color: var(--busy); }
         50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--busy) 0%, transparent); border-color: color-mix(in srgb, var(--busy) 55%, var(--line)); }
@@ -92,20 +95,31 @@ export class SwitchList extends LiveElement {
     const buttons = kvmSwitch.inputs
       .map(({ input, source }) => {
         const empty = source === "none";
+        const noVideo = source === "noVideo";
         const active = kvmSwitch.state === "on" && kvmSwitch.activeInput === input;
-        const classes = ["inbtn", empty ? "empty" : "", pending === input ? "switching" : ""]
+        const classes = [
+          "inbtn",
+          empty ? "empty" : "",
+          noVideo ? "novideo" : "",
+          pending === input ? "switching" : "",
+        ]
           .filter(Boolean)
           .join(" ");
         const label = empty ? "—" : escapeHtml(store.inputName(kvmSwitch, input));
-        const title = empty ? ` title="No source detected — switch anyway"` : "";
+        const title = empty
+          ? ` title="No source detected — switch anyway"`
+          : noVideo
+            ? ` title="No video — PC asleep?"`
+            : "";
         return `<button class="${classes}" aria-pressed="${active}"${title} data-input="${input}" data-focus="${kvmSwitch.id}-${input}"><span class="n tnum">${input}</span><span class="lab">${label}</span></button>`;
       })
       .join("");
     const note = store.notes.get(kvmSwitch.id);
     const degraded = kvmSwitch.signalCheck?.status === "degraded" ? kvmSwitch.signalCheck : null;
+    const failure = kvmSwitch.outputFailure;
     return `<div class="card" data-switch="${kvmSwitch.id}">
       <div class="sw-head"><div class="sw-name">${escapeHtml(kvmSwitch.name)} <span class="kind">${escapeHtml(kvmSwitch.key)}</span></div><div class="pills">${
-        degraded ? warnIcon("Signal not as expected") : ""
+        failure ? warnIcon(failure.reason) : degraded ? warnIcon("Signal not as expected") : ""
       }${pill(kvmSwitch, pending !== null)}</div></div>
       <div class="inputs">${buttons}</div>
       ${kvmSwitch.state === "on" ? this.signal(kvmSwitch) : ""}
@@ -114,7 +128,14 @@ export class SwitchList extends LiveElement {
   }
 
   // The live signal, then, when degraded, a row per mismatch (a wrong link's FRL rate and DSC are implied) and the fix.
+  // A failing output's reason and fix, or an active input with no video, in its place.
   private signal(kvmSwitch: KvmSwitch): string {
+    const failure = kvmSwitch.outputFailure;
+    if (failure) {
+      return `<p class="sig out" role="status">${escapeHtml(failure.reason)}</p><p class="fix">${escapeHtml(failure.hint)}</p>`;
+    }
+    const active = kvmSwitch.inputs.find((i) => i.input === kvmSwitch.activeInput);
+    if (active?.source === "noVideo") return `<p class="sig unknown">No video · PC asleep?</p>`;
     const line = signalLine(activeSignal(kvmSwitch));
     const sig = line
       ? `<p class="sig tnum">${escapeHtml(line)}</p>`

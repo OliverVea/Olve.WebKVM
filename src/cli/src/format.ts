@@ -29,13 +29,21 @@ export function inputName(sw: KvmSwitch | undefined, input: number): string {
   return label ? `${input} (${label})` : String(input);
 }
 
+const SOURCES: Record<KvmSwitch['inputs'][number]['source'], string> = {
+  unknown: 'unknown',
+  none: 'none',
+  detected: 'detected',
+  noVideo: 'no video',
+  receiving: 'receiving',
+};
+
 /** Each input as `1 Work PC: receiving`, `*` before the active one. */
 export function inputsCell(sw: KvmSwitch): string {
   return sw.inputs
     .map((i) => {
       const mark = sw.activeInput === i.input ? '*' : '';
       const label = i.label ? ` ${i.label}` : '';
-      return `${mark}${i.input}${label}: ${i.source}`;
+      return `${mark}${i.input}${label}: ${SOURCES[i.source]}`;
     })
     .join(', ');
 }

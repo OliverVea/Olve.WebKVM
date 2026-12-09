@@ -86,6 +86,18 @@ function degraded(): Record<string, unknown> {
   return { 'GET /api/switches': switches, 'GET /api/machines': machines };
 }
 
+// The fixtures with Desk KVM changed by `change`.
+function desk(
+  change: (s: Record<string, unknown>) => Record<string, unknown>,
+): Record<string, unknown> {
+  type Switch = { id: string } & Record<string, unknown>;
+  return {
+    'GET /api/switches': (api['GET /api/switches'] as Switch[]).map((s) =>
+      s.id === DESK ? change(s) : s,
+    ),
+  };
+}
+
 export const views: View[] = [
   {
     name: 'signed-out',
@@ -128,6 +140,56 @@ export const views: View[] = [
     ready: async (page) => {
       await panel(page);
       await page.locator('switch-list .mis').waitFor();
+    },
+  },
+  {
+    // Desk KVM's output can't train its link to the monitor, as test-kvm's couldn't on 2026-12-09.
+    name: 'output-failing',
+    path: '/',
+    signedIn: true,
+    api: desk((s) => ({
+      ...s,
+      output: 'failing',
+      outputFailure: {
+        reason: "Can't reach the monitor",
+        hint: 'Power-cycle the monitor or replug its HDMI.',
+      },
+    })),
+    ready: async (page) => {
+      await panel(page);
+      await page.locator('switch-list .sig.out').waitFor();
+    },
+  },
+  {
+    // Desk KVM's active input (Laptop) sleeps: no video, and Workstation too.
+    name: 'no-video',
+    path: '/',
+    signedIn: true,
+    api: desk((s) => ({
+      ...s,
+      inputs: (s.inputs as Record<string, unknown>[]).map((i) =>
+        i.input === 1 || i.input === 2
+          ? {
+              ...i,
+              source: 'noVideo',
+              signal: { ...(i.signal as object), link: null, frlRate: null, dsc: null },
+            }
+          : i,
+      ),
+      outputSignal: {
+        ...(s.outputSignal as object),
+        vic: null,
+        resolution: null,
+        refreshHz: null,
+        colorFormat: null,
+        colorDepth: null,
+        link: null,
+        frlRate: null,
+      },
+    })),
+    ready: async (page) => {
+      await panel(page);
+      await page.locator('switch-list .inbtn.novideo').first().waitFor();
     },
   },
   {

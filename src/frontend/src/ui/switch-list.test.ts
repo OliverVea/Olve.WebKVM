@@ -54,6 +54,42 @@ describe("<switch-list>", () => {
     expect(root.querySelector(".pill")?.textContent).toBe("switching…");
   });
 
+  it("shows a failing output: the warning, its reason in place of the signal, and the fix", async () => {
+    const { store } = fakeApp();
+    store.putSwitch({
+      ...desk,
+      output: "failing",
+      outputFailure: {
+        reason: "Can't reach the monitor",
+        hint: "Power-cycle the monitor or replug its HDMI.",
+      },
+    });
+
+    const { root } = await mount("switch-list");
+
+    expect(root.querySelector(".warn-ic title")?.textContent).toBe("Can't reach the monitor");
+    expect(root.querySelector(".sig.out")?.textContent).toBe("Can't reach the monitor");
+    expect(root.querySelector(".fix")?.textContent).toBe(
+      "Power-cycle the monitor or replug its HDMI.",
+    );
+  });
+
+  it("shows an active input with no video, with no warning", async () => {
+    const { store } = fakeApp();
+    store.putSwitch({
+      ...desk,
+      inputs: desk.inputs.map((i) => (i.input === 2 ? { ...i, source: "noVideo" as const } : i)),
+    });
+
+    const { root } = await mount("switch-list");
+
+    const asleep = buttons(root)[1];
+    expect(asleep?.classList.contains("novideo")).toBe(true);
+    expect(asleep?.title).toBe("No video — PC asleep?");
+    expect(root.querySelector(".sig")?.textContent).toBe("No video · PC asleep?");
+    expect(root.querySelector(".warn-ic")).toBeNull();
+  });
+
   it("stops pulsing when the request is done", async () => {
     const { store } = fakeApp({ requestInput: async () => "r1" });
     store.putSwitch(desk);

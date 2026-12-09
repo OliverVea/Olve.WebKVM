@@ -20,7 +20,8 @@ namespace Olve.WebKVM.Streaming;
 /// or <c>preset.changed</c>, removed <c>machine.removed</c> or <c>preset.removed</c>; a new line in a switch's log
 /// becomes <c>switch.log</c>. A switch's signal check (<see cref="SignalChecks"/>) that changes with an observation or
 /// a machine sends <c>switch.state</c> (unless the observation's own already showed it), then <c>machine.changed</c> for
-/// the machines it was and is about, then <c>signal.degraded</c> when it is degraded. Payloads come from the change itself, a changed switch with what was last observed of it
+/// the machines it was and is about, then <c>signal.degraded</c> when it is degraded; an observation whose output started
+/// failing then sends <c>output.failing</c>. Payloads come from the change itself, a changed switch with what was last observed of it
 /// (unavailable once its connection or <c>readsState</c> changed), so events go out in the order the stores changed.
 /// Other deletions (a request or setup past its retention, a removed switch's observation) are not events.
 /// </summary>
@@ -56,8 +57,8 @@ public sealed class ChangeEventRegistration(
                 _checks.Remove(e.Entity.Id);
             }
         });
-        observations.OnAdded.Subscribe(e => Observed(e.Entity));
-        observations.OnUpdated.Subscribe(e => Observed(e.After));
+        observations.OnAdded.Subscribe(e => Observed(null, e.Entity));
+        observations.OnUpdated.Subscribe(e => Observed(e.Before, e.After));
         requests.OnAdded.Subscribe(e => broadcaster.Publish(e.Entity.ToEvent()));
         requests.OnUpdated.Subscribe(e => broadcaster.Publish(e.After.ToEvent()));
         devices.OnUpdated.Subscribe(e => Publish(e.After));
@@ -80,15 +81,27 @@ public sealed class ChangeEventRegistration(
             ? readings.Read(after, observed)
             : readings.Read(after, false, null);
 
-    // The observation's switch.state, then what its signal check changed.
-    private void Observed(SwitchObservation observation)
+    // The observation's switch.state, then what its signal check changed, then output.failing when its output started failing.
+    private void Observed(SwitchObservation? before, SwitchObservation observation)
     {
         lock (_lock)
         {
             Publish(observation);
             Recheck(observation.Id, checks.ForSwitch(observation.Id, observation), publishSwitch: false, sentMachine: null);
+            if (Failing(observation) && !Failing(before) && switches.TryGet(observation.Id, out _))
+            {
+                broadcaster.Publish(new Contract.OutputFailingEvent
+                {
+                    SwitchId = observation.Id,
+                    Reason = OutputFailures.Reason,
+                    Hint = OutputFailures.Hint,
+                });
+            }
         }
     }
+
+    private static bool Failing(SwitchObservation? observation) =>
+        observation is { Connected: true, Signals.Output: OutputSink.Failing };
 
     // The machine's own event, then every switch whose check it changed.
     private void MachineChanged(Id<Machine> machineId, Action publish)
@@ -176,6 +189,7 @@ internal static class LiveEvents
             ActiveInput = body.ActiveInput,
             Inputs = body.Inputs,
             Output = body.Output,
+            OutputFailure = body.OutputFailure,
             OutputSignal = body.OutputSignal,
             SignalCheck = body.SignalCheck,
         };

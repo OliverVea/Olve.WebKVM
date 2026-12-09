@@ -53,6 +53,7 @@ internal static partial class SwitchMapping
             Signal = (reading.Connected ? reading.Signals.ShownSignalOf(input) : VideoSignal.Unknown).ToContract(),
         })],
         Output = reading.Connected ? reading.Signals.Output.ToContract() : Contract.OutputSink.Unknown,
+        OutputFailure = reading is { Connected: true, Signals.Output: OutputSink.Failing } ? OutputFailures.ToContract() : null,
         OutputSignal = (reading.Connected ? reading.Signals.OutputSignal : VideoSignal.Unknown).ToContract(),
         SignalCheck = reading.SignalCheck?.ToContract(),
     };
@@ -62,6 +63,7 @@ internal static partial class SwitchMapping
         {
             InputSource.None => Contract.InputSource.None,
             InputSource.Detected => Contract.InputSource.Detected,
+            InputSource.NoVideo => Contract.InputSource.NoVideo,
             InputSource.Receiving => Contract.InputSource.Receiving,
             _ => Contract.InputSource.Unknown,
         };
@@ -72,6 +74,7 @@ internal static partial class SwitchMapping
             OutputSink.None => Contract.OutputSink.None,
             OutputSink.Connected => Contract.OutputSink.Connected,
             OutputSink.Transmitting => Contract.OutputSink.Transmitting,
+            OutputSink.Failing => Contract.OutputSink.Failing,
             _ => Contract.OutputSink.Unknown,
         };
 

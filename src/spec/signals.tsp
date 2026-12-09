@@ -139,7 +139,8 @@ model SignalMismatch {
  * How the live signal compares with the expected one.
  *
  * - `pending`: the signal hasn't settled since the input became active, the switch powered on or the service
- *   connected, or the log hasn't reported any field the machine expects.
+ *   connected, or the log hasn't reported any field the machine expects. Also while the active input is `noVideo`
+ *   or the output is `failing`: no picture reaches the monitor to check.
  * - `ok`: settled, and every expected field the log reports matches.
  * - `degraded`: settled, and at least one differs (`mismatches`).
  */
