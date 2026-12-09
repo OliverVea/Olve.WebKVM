@@ -109,7 +109,10 @@ const dexGitHub = <const N extends string>(stage: string, clientSecret: Secret<N
         clientId: z.string().describe("The GitHub OAuth app's Client ID."),
         clientSecret: secretRef(clientSecret),
       })
-      .optional(),
+      // null, not undefined, when unset: an undefined entry isn't delivered to the deploy step, which
+      // then fails resolving `dex.github`; null reaches the chart as its own default (no GitHub app).
+      .nullable()
+      .default(null),
   );
 export const DEX_BETA = dexGitHub('Beta', DEX_GITHUB_SECRET_BETA);
 export const DEX_PROD = dexGitHub('Prod', DEX_GITHUB_SECRET_PROD);
