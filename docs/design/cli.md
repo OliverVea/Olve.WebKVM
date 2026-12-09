@@ -2,7 +2,7 @@
 
 > Agreed by the owner on 2026-12-09. WebKVM's Profile object is renamed **Preset**.
 
-A command-line client for WebKVM, built the way Olve.Pipelines' `pl` and Olve.Regression's `reg` are built. It is
+A command-line client for WebKVM, built the way Olve.Pipelines' `pl` and Olve.Regression's `vr` are built. It is
 an optional tool for the owner's own machines and for agents. Nothing depends on it: a switched machine (the
 work laptop) still needs nothing installed.
 
@@ -11,18 +11,18 @@ work laptop) still needs nothing installed.
 | Area | Decision |
 | --- | --- |
 | Name | `wkvm`. The config file is `~/.wkvm`, and the variables are `WKVM_CONFIG`, `WKVM_PROFILE`, `WKVM_API_URL` and `WKVM_TOKEN`. (`kvm` clashes with qemu's `/usr/bin/kvm`, just as `reg` avoided `rg`.) |
-| "Profile" | Profile means the CLI's instance profile, as in `pl` and `reg`: `--profile`, `WKVM_PROFILE` and `wkvm profile list`. WebKVM's own Profile object is renamed **Preset** across the contract, backend, UI, docs and tests (see [The rename](#the-rename)). |
-| Waiting | Commands that switch don't wait by default; `--wait` opts in. This matches `pl trigger` and `reg submit`. |
-| Scenarios | Gherkin scenarios, as in `reg`. The features (`src/cli/scenarios/features/*.feature`) need the owner's approval, like a spec. |
+| "Profile" | Profile means the CLI's instance profile, as in `pl` and `vr`: `--profile`, `WKVM_PROFILE` and `wkvm profile list`. WebKVM's own Profile object is renamed **Preset** across the contract, backend, UI, docs and tests (see [The rename](#the-rename)). |
+| Waiting | Commands that switch don't wait by default; `--wait` opts in. This matches `pl trigger` and `vr submit`. |
+| Scenarios | Gherkin scenarios, as in `vr`. The features (`src/cli/scenarios/features/*.feature`) need the owner's approval, like a spec. |
 
 ## Shape
 
 | Area | Plan |
 | --- | --- |
-| Stack | Bun + TypeScript on the contract's generated Hey API client (the one the SPA uses), compiled with `bun build --compile` into one binary per platform. The same stack as `pl` and `reg`. |
-| Ported from | `reg`'s `src/cli`, itself ported from `pl`: `args`, `help`, `output`, `errors`, `api` (`call()`), `profiles` (lock file, token refresh), `auth/` (OIDC browser and device flow, terminal QR code), `registry`, and `update`. The behaviour stays the same, so `pl --help`, `reg --help` and `wkvm --help` read alike. |
-| Grammar | `wkvm <noun> <verb> [operands] [--options]`, as in `pl` and `reg`, plus a few top-level shortcuts for daily use, as `pl trigger` and `reg submit` are. Global options can come before or after the command: `--profile`, `--api-url`, `--token`, `--json`, `--verbose`/`-v` and `--help`/`-h`. `wkvm --version` prints the version, and `wkvm help [noun]` prints help. |
-| Coverage | Every API operation has a command, as `reg`'s "CLI first" rule requires. |
+| Stack | Bun + TypeScript on the contract's generated Hey API client (the one the SPA uses), compiled with `bun build --compile` into one binary per platform. The same stack as `pl` and `vr`. |
+| Ported from | `vr`'s `src/cli`, itself ported from `pl`: `args`, `help`, `output`, `errors`, `api` (`call()`), `profiles` (lock file, token refresh), `auth/` (OIDC browser and device flow, terminal QR code), `registry`, and `update`. The behaviour stays the same, so `pl --help`, `vr --help` and `wkvm --help` read alike. |
+| Grammar | `wkvm <noun> <verb> [operands] [--options]`, as in `pl` and `vr`, plus a few top-level shortcuts for daily use, as `pl trigger` and `vr submit` are. Global options can come before or after the command: `--profile`, `--api-url`, `--token`, `--json`, `--verbose`/`-v` and `--help`/`-h`. `wkvm --version` prints the version, and `wkvm help [noun]` prints help. |
+| Coverage | Every API operation has a command, as `vr`'s "CLI first" rule requires. |
 | Names, not ids | A `<switch>` is its `key`. A `<machine>` or `<preset>` is its name, matched without regard to case. An `<input>` is its number or its label on that switch. The CLI resolves each through the list call. A UUID is accepted wherever a name is. |
 
 ## Commands
@@ -101,7 +101,7 @@ wkvm device update <switch>                 # offer the firmware this service sh
 
 - **People:** `wkvm login` reads `GET /api/auth-config` (anonymous) for the Dex issuer, client id and scopes, then
   signs in to WebKVM's bundled Dex, which sends the user on to GitHub. The browser flow (auth code + PKCE) uses a
-  loopback redirect on ports **48670–48674**, next to `pl`'s 48650–4 and `reg`'s 48660–4. `--device` uses the
+  loopback redirect on ports **48670–48674**, next to `pl`'s 48650–4 and `vr`'s 48660–4. `--device` uses the
   device flow (RFC 8628) with a URL and QR code to approve, and it is chosen by itself over SSH or on a headless
   machine. `offline_access` gives a refresh token, so tokens renew themselves. `Auth:Allow` still decides who gets
   in: a 403 prints "this account isn't on the server's allow list".
@@ -115,10 +115,10 @@ wkvm device update <switch>                 # offer the firmware this service sh
   else `name`, `email`, `sub`; a machine token is named by where it came from) and the instance, and exits 0.
   Otherwise (no token, 401, 403) it says to run `wkvm login` and exits 1. `--json` prints `{ ok, user, instance }`.
 - **Chart change needed:** the Dex static client lists only `<origin>/callback` today. It gains
-  `/device/callback` and the five loopback `http://127.0.0.1:<port>/callback` URIs, as `reg`'s chart has them.
+  `/device/callback` and the five loopback `http://127.0.0.1:<port>/callback` URIs, as `vr`'s chart has them.
   This is a feature for the template too: offer it upstream (template parity).
 - **Machines (agents, scripts, the pipeline):** `WKVM_TOKEN` or `--token` takes a machine token `olve-webkvm_…`.
-  Its sha256 sits in `Auth:Tokens:<name>` per instance, as it does for `reg` (`pl` has no machine tokens). The owner
+  Its sha256 sits in `Auth:Tokens:<name>` per instance, as it does for `vr` (`pl` has no machine tokens). The owner
   makes and sets each token, and its value never enters the repo or a transcript. beta-test already has one
   (`BETA_TOKEN`).
 - A profile's token is sent only to the server it logged in to (as in `pl`). An `--api-url` for another server
@@ -132,7 +132,7 @@ each with its URL, tokens and last login flow. The profile is `--profile <name>`
 
 | Profile | Instance |
 | --- | --- |
-| `default` | `https://kvm-private.ovea.pro` (used when the profile has no URL, as `reg` defaults to its prod) |
+| `default` | `https://kvm-private.ovea.pro` (used when the profile has no URL, as `vr` defaults to its prod) |
 | `beta` (convention) | `https://kvm-beta.ovea.pro`: `wkvm login --profile beta --api-url https://kvm-beta.ovea.pro` once |
 
 ## Output and exit codes
@@ -142,7 +142,7 @@ each with its URL, tokens and last login flow. The profile is `--profile <name>`
 - `--json` prints the API payload as is: `KvmSwitch[]`, the request receipt, or the final `SwitchRequest`(s) after
   a wait. Without it, the output is the human view: tables with left-aligned columns two spaces apart
   (`output.ts`).
-- Exit codes are the same as `pl`'s and `reg`'s: `0` ok; `1` the operation failed (refused, 503, network, or with a
+- Exit codes are the same as `pl`'s and `vr`'s: `0` ok; `1` the operation failed (refused, 503, network, or with a
   wait a failed or superseded request); `2` usage; `124` `--timeout`; `130` Ctrl+C.
 
 ## Code
@@ -163,13 +163,13 @@ src/cli/
 - **Generated, not hand-written:** `cd src/spec && bun run build` writes the Hey API client to
   `artifacts/clients/ts`, and the build already makes it for the SPA. Every server call is a generated operation
   through `call()`, with no hand-built `/api/` URLs (`tools/check.sh` rejects them, as `pl`'s does). A contract
-  change reaches the CLI in the same change as its handler, before the UI (`reg`'s order: spec → backend → CLI → UI).
+  change reaches the CLI in the same change as its handler, before the UI (`vr`'s order: spec → backend → CLI → UI).
 - **Downloads are a contract change:** `src/spec/distribution.tsp` gains `GET /download/{asset}`, `/install.sh` and
-  `/install.ps1`, anonymous, as `reg`'s are. The backend gains `Distribution/` (handlers, install scripts).
+  `/install.ps1`, anonymous, as `vr`'s are. The backend gains `Distribution/` (handlers, install scripts).
 
 ## Release and install
 
-As `reg` does it (not `pl`'s GitHub releases):
+As `vr` does it (not `pl`'s GitHub releases):
 
 - The Dockerfile gains a `cli` stage that compiles `wkvm-linux-x64`, `wkvm-linux-arm64`, `wkvm-darwin-arm64`,
   `wkvm-darwin-x64` and `wkvm-win-x64.exe` into the image's `cli/`. Every deploy therefore serves the `wkvm` that
@@ -197,10 +197,10 @@ As `reg` does it (not `pl`'s GitHub releases):
     retried, and timeout;
   - event resync;
   - `device add --wait`'s prompt loop;
-  - profiles, login and refresh, as in `reg`'s tests.
+  - profiles, login and refresh, as in `vr`'s tests.
 - **Scenarios:** Gherkin features describe how `wkvm` behaves for its users: switching, machines and presets,
   waiting, checking the login, device setup, and the log. `scenarios/steps.ts` defines each sentence, and a sentence with no definition
-  fails its scenario. `tools/cli-scenarios.sh <url>` installs `wkvm` from that server, as `reg`'s does, and runs
+  fails its scenario. `tools/cli-scenarios.sh <url>` installs `wkvm` from that server, as `vr`'s does, and runs
   them with a machine token; without a URL they skip.
   - `tools/api-image.sh` runs them against the image on the InMemory driver, where presses are allowed: there
     `wkvm switch --wait` is checked end to end.
@@ -236,12 +236,12 @@ with no migration code:
 If prod holds data by then, the deploy needs a short downtime and a rename of the file in step 1. Its JSON shape
 (id, name, inputs) is unchanged.
 
-## Differences from `pl` and `reg`
+## Differences from `pl` and `vr`
 
 | Difference | Why |
 | --- | --- |
 | The binary is `wkvm`, not the service's short name. | `kvm` clashes with qemu's `/usr/bin/kvm`, as `rg` did for `reg`. |
 | A default verb (`wkvm switch desk-kvm 2`), plus plural aliases (`wkvm switches`) and `wkvm apply`. | The owner's daily commands stay short. Noun-verb still works everywhere. |
-| A default instance (prod), as `reg` has; `pl` has none. | One prod instance, and the commands are made for the desk. |
-| Waits follow SSE as `pl wait` does, where `reg wait` polls. | WebKVM's events already carry every request and setup change. |
-| Shipped only from the instance, as `reg` is; `pl` also attaches to GitHub releases. | The binary always matches the deployed API, and no release job is needed. |
+| A default instance (prod), as `vr` has; `pl` has none. | One prod instance, and the commands are made for the desk. |
+| Waits follow SSE as `pl wait` does, where `vr wait` polls. | WebKVM's events already carry every request and setup change. |
+| Shipped only from the instance, as `vr` is; `pl` also attaches to GitHub releases. | The binary always matches the deployed API, and no release job is needed. |
