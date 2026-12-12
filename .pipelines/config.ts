@@ -122,6 +122,15 @@ export const BETA_TEST = config(
     .default(null),
 );
 
+export const FIRMWARE_EMU = config(
+  'firmwareEmu',
+  "firmware-emu's emulated device on beta: the host it dials for beta's device link (wss), reachable from a step pod; unset = the step is skipped.",
+  z
+    .object({ linkHost: z.string().describe('e.g. kvm-link-beta.example.com') })
+    .nullable()
+    .default(null),
+);
+
 export const AUTH = config('auth', 'How users sign in to the deployed service.', Auth);
 
 const stageOverrides = {

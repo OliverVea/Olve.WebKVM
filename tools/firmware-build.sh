@@ -5,6 +5,8 @@
 #   firmware.bin, firmware.json            the image, and {"version": …, "sha256": …}
 #   next/firmware.bin, next/firmware.json  the same build with the version <version>-next: a second, different
 #                                          image to install on top of the first (the beta device's second update)
+#   bootloader.bin, partition-table.bin    the build's bootloader and partition table, for a whole flash image
+#                                          (tools/firmware-emu.py); WebKVM ships them but never offers them
 #
 # The version is tools/firmware-version.sh's, or $WEBKVM_VERSION when set (bench images). Needs the ESP-IDF
 # toolchain (firmware/README.md, "Toolchain"); with $IDF_PATH set (an ESP-IDF environment, as in the pipeline's
@@ -29,13 +31,15 @@ fi
 (cd firmware/xiao && cargo build --release --locked)
 [[ -x "$python" ]] || { echo "No ESP-IDF Python with esptool found" >&2; exit 1; }
 
-elf=firmware/xiao/target/riscv32imc-esp-espidf/release/webkvm-xiao
+release=firmware/xiao/target/riscv32imc-esp-espidf/release
+elf=$release/webkvm-xiao
 manifest() { printf '{"version": "%s", "sha256": "%s"}\n' "$1" "$2"; }
 mkdir -p "$out/next"
 sha=$("$python" tools/firmware-image.py "$elf" "$version" "$out/firmware.bin")
 manifest "$version" "$sha" > "$out/firmware.json"
 next_sha=$("$python" tools/firmware-image.py "$elf" "$version-next" "$out/next/firmware.bin")
 manifest "$version-next" "$next_sha" > "$out/next/firmware.json"
+cp "$release/bootloader.bin" "$release/partition-table.bin" "$out/"
 
 size=$(stat -c %s "$out/firmware.bin")
 slot=$((0x1C0000))
