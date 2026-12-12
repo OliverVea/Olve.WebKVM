@@ -13,8 +13,19 @@ use crate::serial::Line;
 use crate::KvmInput;
 
 /// The service messages this firmware knows (the contract's `ServiceMessage` union; a test checks the list).
-pub const SERVICE_TYPES: [&str; 9] =
-    ["welcome", "press", "replay-serial", "firmware", "reset", "restart", "setup-commit", "setup-reveal", "credential"];
+pub const SERVICE_TYPES: [&str; 11] = [
+    "welcome",
+    "press",
+    "replay-serial",
+    "firmware",
+    "reset",
+    "restart",
+    "firmware-confirm",
+    "firmware-reject",
+    "setup-commit",
+    "setup-reveal",
+    "credential",
+];
 
 /// What `hello` says about this boot.
 #[derive(Debug, Clone)]
@@ -64,7 +75,7 @@ pub enum Action {
     Send(DeviceMessage),
     /// Close the socket; the string is for the log.
     Close(String),
-    /// The service accepted `hello`: a trial image marks itself valid.
+    /// The service accepted `hello`. A trial image stays on trial: only `firmware-confirm` keeps it.
     Welcomed {
         setup: bool,
     },
@@ -88,6 +99,16 @@ pub enum Action {
     ResetToSetup,
     /// After the queued `ack` is out: restart.
     Restart,
+    /// Keep the image on trial if it is on trial: answer with [`Session::trial_answer`] either way, then send
+    /// [`Session::firmware_status`].
+    FirmwareConfirm {
+        reply_to: u32,
+    },
+    /// Drop the image on trial if it is on trial: answer with [`Session::trial_answer`], then, once the `ack` is
+    /// out, mark it invalid and restart into the old image.
+    FirmwareReject {
+        reply_to: u32,
+    },
     /// Setup: show the confirmation code on the setup page.
     ShowCode(String),
     /// Setup: store the credential with its device id, then call [`Session::credential_stored`].
@@ -197,6 +218,11 @@ impl Session {
                 }
                 vec![Action::Firmware { reply_to: id.0, version, size: size_bytes, sha256: sha256.to_string() }]
             }
+            S::FirmwareConfirm { id } | S::FirmwareReject { id } if !self.is_adopted() => {
+                vec![self.ack(id.0, false, Some("not set up yet"))]
+            }
+            S::FirmwareConfirm { id } => vec![Action::FirmwareConfirm { reply_to: id.0 }],
+            S::FirmwareReject { id } => vec![Action::FirmwareReject { reply_to: id.0 }],
             S::Reset { id } => vec![self.ack(id.0, true, None), Action::ResetToSetup],
             S::Restart { id } => vec![self.ack(id.0, true, None), Action::Restart],
             S::SetupCommit { id, commitment } => self.on_setup_commit(id.0, &commitment, random),
@@ -391,6 +417,7 @@ impl Session {
         &mut self,
         rssi: i32,
         free_heap_bytes: u32,
+        min_free_heap_bytes: u32,
         chip_temperature_celsius: f64,
         uptime_seconds: u32,
     ) -> DeviceMessage {
@@ -398,8 +425,36 @@ impl Session {
             id: MessageId(self.take_id()),
             rssi,
             free_heap_bytes,
+            min_free_heap_bytes: Some(min_free_heap_bytes),
             chip_temperature_celsius,
             uptime_seconds,
+        }
+    }
+
+    /// What the device runs: the hashes ([`crate::image`]), and the seconds left of its trial while on trial.
+    pub fn firmware_status(
+        &mut self,
+        app_sha256: Option<[u8; 32]>,
+        bootloader_sha256: Option<[u8; 32]>,
+        trial_seconds_left: Option<u32>,
+    ) -> DeviceMessage {
+        let hex =
+            |h: Option<[u8; 32]>| h.map(|h| m::Sha256Hex::try_from(crate::image::hex(&h)).expect("64 hex digits"));
+        DeviceMessage::FirmwareStatus {
+            id: MessageId(self.take_id()),
+            app_sha256: hex(app_sha256),
+            bootloader_sha256: hex(bootloader_sha256),
+            pending_verify: trial_seconds_left.is_some(),
+            trial_seconds_left,
+        }
+    }
+
+    /// The `ack` to `firmware-confirm` or `firmware-reject`: ok while the image is on trial, else refused.
+    pub fn trial_answer(&mut self, reply_to: u32, on_trial: bool) -> DeviceMessage {
+        if on_trial {
+            self.ack_msg(reply_to, true, None)
+        } else {
+            self.ack_msg(reply_to, false, Some("the image is not on trial"))
         }
     }
 
@@ -567,6 +622,43 @@ mod tests {
         assert!(matches!(a[1], Action::Restart));
         let a = s.on_text(r#"{"type":"replay-serial","id":12}"#, &mut no_random);
         assert!(matches!(a[1], Action::ReplaySerial));
+    }
+
+    #[test]
+    fn confirm_and_reject_go_to_the_device_once_set_up() {
+        let mut s = welcomed(false);
+        let a = s.on_text(r#"{"type":"firmware-confirm","id":12}"#, &mut no_random);
+        assert!(matches!(a[..], [Action::FirmwareConfirm { reply_to: 12 }]), "{a:?}");
+        let a = s.on_text(r#"{"type":"firmware-reject","id":13}"#, &mut no_random);
+        assert!(matches!(a[..], [Action::FirmwareReject { reply_to: 13 }]), "{a:?}");
+        assert_eq!(
+            serde_json::to_value(s.trial_answer(12, true)).unwrap(),
+            serde_json::json!({"type":"ack","id":2,"replyTo":12,"ok":true})
+        );
+        assert_eq!(
+            serde_json::to_value(s.trial_answer(13, false)).unwrap(),
+            serde_json::json!({"type":"ack","id":3,"replyTo":13,"ok":false,"reason":"the image is not on trial"})
+        );
+
+        let (mut fresh, _) = Session::new(&info(false), 4, true);
+        let a = fresh.on_text(r#"{"type":"welcome","id":1,"replyTo":1,"protocol":1,"setup":true}"#, &mut no_random);
+        assert!(matches!(a[..], [Action::Welcomed { setup: true }]), "{a:?}");
+        let a = fresh.on_text(r#"{"type":"firmware-confirm","id":5}"#, &mut no_random);
+        assert_eq!(sent(&a)[0]["reason"], "not set up yet");
+    }
+
+    #[test]
+    fn firmware_status_carries_the_hashes_and_the_trial() {
+        let mut s = welcomed(false);
+        let v = serde_json::to_value(s.firmware_status(Some([0xab; 32]), None, Some(540))).unwrap();
+        assert_eq!(v["type"], "firmware-status");
+        assert_eq!(v["appSha256"], "ab".repeat(32));
+        assert_eq!(v["bootloaderSha256"], serde_json::Value::Null);
+        assert_eq!(v["pendingVerify"], true);
+        assert_eq!(v["trialSecondsLeft"], 540);
+        let v = serde_json::to_value(s.firmware_status(None, None, None)).unwrap();
+        assert_eq!(v["pendingVerify"], false);
+        assert_eq!(v["trialSecondsLeft"], serde_json::Value::Null);
     }
 
     #[test]

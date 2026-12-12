@@ -137,7 +137,8 @@ and edited through the public API. The web app comes later, mock first.
 | A new connection kind, `connection: { kind: "device", deviceId, firmware, updateAvailable, needsSetup }` | A device switch is created by setup (`POST /api/device-setups`) and never typed in. `POST /api/switches` still adds ESPHome switches only. `PUT` can't set a device switch's connection (400). |
 | The global `Kvm:Driver` → each switch's `connection.kind` picks the driver | ESPHome and device switches run side by side during the migration. `Kvm:Driver=InMemory` stays as the tests' override. |
 | `DELETE` on a device switch revokes its credential | The device is told to reset to setup, now if it is connected, else when it next connects. |
-| `POST /api/switches/{id}/device/reset` and `…/device/update` | Reset to setup, and offer the firmware this service ships. |
+| `POST /api/switches/{id}/device/reset` and `…/device/update` | Reset to setup, and offer the firmware this service ships (`?hold=true` leaves the new image on trial). |
+| `POST /api/switches/{id}/device/confirm` and `…/device/reject`, `GET /api/switches/{id}/device` | Keep or drop the image on trial; the device's latest boot (reset reason, slot, trial, app and bootloader SHA-256, heap) and the latest update's phase. Memory only. |
 | `activeInput` is `Shared.KvmInput \| null` | The same wire (an integer from 1 to 4); the type is shared with the device contract. |
 | `device-setup` events on `GET /api/events` | The Add device page follows a setup live. |
 
@@ -297,8 +298,9 @@ part of `openapi.json` (checked: the draft's OpenAPI document has no device type
 | `ack` | Answers a message that has no answer of its own | — |
 | `serial` | Lines of the switch's serial log, numbered per boot, batched every 250 ms or 20 lines; `replay` for the last 50 | — |
 | `log` | The firmware's own log lines (info and up), including those from while it was disconnected (a RAM ring of up to 100 lines and 6 KiB): every second, and at once after a `kvm` line (an input change or a press) | — |
-| `health` | Every 60 s: RSSI, free heap, chip temperature, uptime | — |
+| `health` | Every 60 s: RSSI, free heap, the lowest free heap since boot, chip temperature, uptime | — |
 | `firmware-progress` | During an update, at least every 64 KiB: receiving, verifying, rebooting, failed | — |
+| `firmware-status` | After `welcome` on a set-up socket, and after a confirm: the SHA-256 of the running app image and of the bootloader (each over its image's own length), `pendingVerify` and the trial's seconds left | — |
 | `setup-key` | Setup only: the device's half of the key exchange | `setup-reveal` |
 
 | Service → device | When | Answer |
@@ -309,6 +311,8 @@ part of `openapi.json` (checked: the draft's OpenAPI document has no device type
 | `firmware` | Offer an image: version, size, SHA-256 | `ack`, then binary frames and `firmware-progress` |
 | `reset` | Reset to setup | `ack`, then the device wipes and reboots |
 | `restart` | Reboot | `ack` |
+| `firmware-confirm` | Keep the image on trial | `ack` (false when not on trial), then `firmware-status` |
+| `firmware-reject` | Drop the image on trial | `ack` (false when not on trial), then the device restarts into the old image |
 | `setup-commit`, `setup-reveal`, `credential` | Setup only (above) | `setup-key`, —, `ack` |
 
 ### Firmware updates over the link
@@ -316,16 +320,22 @@ part of `openapi.json` (checked: the draft's OpenAPI document has no device type
 1. `POST /api/switches/{id}/device/update` (or later an automatic policy) makes WebKVM send `firmware` with the
    version, size and SHA-256 of the image it ships.
 2. The device answers `ack`. It refuses with `ok: false` while a press is in progress, when the image is too big
-   for a slot, or when it already runs that version.
+   for a slot, when it already runs that version, or while its own image is on trial.
 3. WebKVM sends binary frames in order, keeping at most 64 KiB unacknowledged (`firmware-progress.receivedBytes`
    acknowledges). This bounds the device's buffers.
 4. The device writes to its other app slot (`EspOta`). It then checks the size, the SHA-256 and ESP-IDF's own
    image checks, sets the boot slot, reports `rebooting` and restarts.
-5. The new image boots on trial (`pendingVerify`). Only after `welcome` from WebKVM does it mark itself valid
-   (`esp_ota_mark_app_valid_cancel_rollback`).
-   - If it crashes, hangs (watchdog) or doesn't reach WebKVM within 10 minutes, it restarts, and the bootloader
-     goes back to the previous image.
+5. The new image boots on trial (`pendingVerify`). It marks itself valid (`esp_ota_mark_app_valid_cancel_rollback`)
+   only on `firmware-confirm` from WebKVM. WebKVM sends it as soon as the device is back on the new image, unless
+   the update was offered with `hold`: then it waits for `POST …/device/confirm` or `…/device/reject`. An image
+   on trial that no held update waits on (one installed through ESPHome, or from before WebKVM restarted) is
+   confirmed when the device connects.
+   - On `firmware-reject`, a crash, a hang (watchdog), any restart, or no confirm within 10 minutes, it restarts,
+     and the bootloader goes back to the previous image.
    - While unprovisioned (as in migration), the deadline is the setup network's 30 minutes.
+6. WebKVM follows the update per device (`GET …/device`, `update.phase`): `sending`, `rebooting`, `trial`, then
+   `confirmed`, `rejected` or `rolledBack` (back on the old image without a reject), or `failed` before the
+   restart. One update, confirm or reject runs at a time per device, and a device on trial takes no new offer.
 
 `connection.firmware` shows the result, and `connection.updateAvailable` shows when the shipped image differs.
 
@@ -548,7 +558,7 @@ image and async throughout, but the link, TLS and OTA would need to be built by 
 
 | Must-have | Design |
 | --- | --- |
-| OTA with automatic rollback | Two app slots and bootloader rollback (above). A new image is marked valid only after `welcome`. It restarts if it doesn't get there within 10 minutes (30 while unprovisioned), so the bootloader goes back. |
+| OTA with automatic rollback | Two app slots and bootloader rollback (above). A new image is marked valid only on WebKVM's `firmware-confirm`. It restarts if none comes within 10 minutes (30 while unprovisioned), or on `firmware-reject`, so the bootloader goes back. |
 | Safe mode / recovery | Three crashes in a row (panic or watchdog reset within 60 s of start-up) start the firmware in safe mode. Only Wi-Fi, the link, its log and firmware updates run, and `hello.safeMode` tells WebKVM. A clean minute clears the count. Crash loops in a new image are the rollback's job. For a sealed board that can't reach WebKVM at all: the power-cycle reset, then setup again. |
 | Watchdog | The ESP-IDF task watchdog (10 s) on the main loop, the link and the press task; the interrupt watchdog. Wi-Fi down for 15 minutes restarts the device, which doesn't go to setup. |
 | Factory reset | Reset to setup (above): from WebKVM, the power-cycle pattern, or on the bench. |
@@ -573,8 +583,8 @@ image and async throughout, but the link, TLS and OTA would need to be built by 
 The ESPHome builds already have bootloader rollback and the same two slots. So the Rust image can go on through
 ESPHome's own OTA: `esphome upload --file <image> --device <host>` takes a prebuilt image (checked on ESPHome
 2026.11.2), with the OTA password from `ESPHOME_OTA_PASSWORD`.
-- **The first Rust boot is on trial.** If it doesn't reach WebKVM, it restarts and the bootloader goes back to
-  ESPHome, which is a safe fallback.
+- **The first Rust boot is on trial.** WebKVM confirms it once setup is done. If it doesn't get there, it restarts
+  and the bootloader goes back to ESPHome, which is a safe fallback.
 
 **Manual list, per XIAO:**
 1. **Once, on a spare XIAO first.** Flash ESPHome by USB, OTA the Rust image through ESPHome, then complete setup.

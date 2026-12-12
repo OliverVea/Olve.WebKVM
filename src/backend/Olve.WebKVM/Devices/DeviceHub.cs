@@ -14,7 +14,9 @@ namespace Olve.WebKVM.Devices;
 /// The devices' sockets, one per device: a newer socket of the same device replaces the older one (4004). Presses,
 /// resets and firmware go out through it, and its log and serial lines go to the service's logs, scoped by switch key,
 /// device id and boot id. A revoked device that connects is welcomed, told to reset to setup, and never counts as
-/// connected. Memory only, so the service runs as one replica.
+/// connected. Each device's latest boot (its hello, <c>firmware-status</c> and health) and the latest update run on it
+/// are kept for <see cref="Status"/>. One update, confirm or reject at a time per device. Memory only, so the service
+/// runs as one replica.
 /// </summary>
 public sealed class DeviceHub(
     EntityStore<Device> devices,
@@ -41,6 +43,8 @@ public sealed class DeviceHub(
     private readonly Dictionary<Id<Device>, DeviceSession> _sessions = [];
     private readonly Dictionary<Id<Device>, TaskCompletionSource<DeviceSession>> _waiting = [];
     private readonly HashSet<Id<Device>> _updating = [];
+    private readonly Dictionary<Id<Device>, Contract.DeviceBoot> _boots = [];
+    private readonly Dictionary<Id<Device>, Contract.DeviceUpdate> _updates = [];
 
     /// <summary>
     /// A device connected with its credential and said hello: welcome it, record its firmware and make the socket its
@@ -65,20 +69,65 @@ public sealed class DeviceHub(
         Adopt(device.Id, session);
     }
 
-    /// <summary>Makes <paramref name="session"/> the device's connection (after <c>welcome</c>), closing an older one.</summary>
+    /// <summary>
+    /// Makes <paramref name="session"/> the device's connection (after <c>welcome</c>), closing an older one. A device
+    /// back from an update moves the update on: on trial with the new image, keeping it, or back on its old image. An
+    /// image on trial is confirmed here unless an update with <c>hold</c> waits on it.
+    /// </summary>
     public void Adopt(Id<Device> deviceId, DeviceSession session)
     {
         session.OnMessage = message => OnMessage(deviceId, session, message);
+        var hello = session.Hello!;
         DeviceSession? replaced;
         TaskCompletionSource<DeviceSession>? waiting;
+        var confirm = false;
         lock (_lock)
         {
             _sessions.Remove(deviceId, out replaced);
             _sessions[deviceId] = session;
             _waiting.Remove(deviceId, out waiting);
+            _boots[deviceId] = new Contract.DeviceBoot
+            {
+                BootId = hello.BootId,
+                ResetReason = ResetReasonOf(hello.ResetReason),
+                ConnectedAt = time.GetUtcNow(),
+                Slot = hello.Ota.Slot,
+                OnTrial = hello.Ota.PendingVerify,
+                TrialEndsAt = null,
+                SafeMode = hello.SafeMode,
+                AppSha256 = null,
+                BootloaderSha256 = null,
+                FreeHeapBytes = null,
+                MinFreeHeapBytes = null,
+            };
+            var hasUpdate = _updates.TryGetValue(deviceId, out var update);
+            if (hasUpdate && hello.Firmware == update!.Version)
+            {
+                // Back on the update's image, also when its transfer looked failed (the link closed after the device
+                // set its boot slot): the update's hold still decides.
+                if (!hello.Ota.PendingVerify)
+                {
+                    SetUpdate(deviceId, update, Contract.DeviceUpdatePhase.Confirmed, null);
+                }
+                else if (update.Phase is not Contract.DeviceUpdatePhase.Rejected)
+                {
+                    SetUpdate(deviceId, update, Contract.DeviceUpdatePhase.Trial, null);
+                    confirm = !update.Hold;
+                }
+            }
+            else
+            {
+                if (hasUpdate && update!.Phase is Contract.DeviceUpdatePhase.Rebooting or Contract.DeviceUpdatePhase.Trial)
+                {
+                    SetUpdate(deviceId, update, Contract.DeviceUpdatePhase.RolledBack, $"the device came back on {hello.Firmware}");
+                }
+
+                // On trial with no update here naming its image: installed from outside WebKVM, or before the service
+                // restarted.
+                confirm = hello.Ota.PendingVerify;
+            }
         }
 
-        var hello = session.Hello!;
         logger.LogInformation(
             "Device {DeviceId} connected: firmware {Firmware}, boot {BootId}, reset reason {ResetReason}{SafeMode}.",
             deviceId.Value.Value,
@@ -93,7 +142,40 @@ public sealed class DeviceHub(
 
         waiting?.TrySetResult(session);
         _ = session.Closed.ContinueWith(_ => Detach(deviceId, session), TaskScheduler.Default);
+        if (confirm)
+        {
+            _ = Task.Run(async () =>
+            {
+                if ((await ConfirmAsync(deviceId, CancellationToken.None)).TryPickProblems(out var problems))
+                {
+                    logger.LogWarning("Device {DeviceId}'s new image wasn't confirmed: {Problem}", deviceId.Value.Value, problems.First().FormattedMessage);
+                }
+            });
+        }
     }
+
+    /// <summary>The device as the service sees it now: connected or not, its latest boot and its latest update.</summary>
+    public Contract.DeviceStatus Status(Device device)
+    {
+        lock (_lock)
+        {
+            return new Contract.DeviceStatus
+            {
+                Connected = _sessions.ContainsKey(device.Id),
+                Firmware = device.Firmware,
+                Boot = _boots.GetValueOrDefault(device.Id),
+                Update = _updates.GetValueOrDefault(device.Id),
+            };
+        }
+    }
+
+    /// <summary>Keeps the image the device runs on trial: <c>firmware-confirm</c>, answered by an ok <c>ack</c>.</summary>
+    public Task<Result> ConfirmAsync(Id<Device> deviceId, CancellationToken cancellationToken) =>
+        DecideAsync(deviceId, confirm: true, cancellationToken);
+
+    /// <summary>Drops the image the device runs on trial: <c>firmware-reject</c>; the device restarts into its old one.</summary>
+    public Task<Result> RejectAsync(Id<Device> deviceId, CancellationToken cancellationToken) =>
+        DecideAsync(deviceId, confirm: false, cancellationToken);
 
     /// <summary>The device's socket as soon as it has one.</summary>
     public Task<DeviceSession> WaitForSessionAsync(Id<Device> deviceId, CancellationToken cancellationToken)
@@ -179,20 +261,36 @@ public sealed class DeviceHub(
     /// Offers the device <paramref name="image"/> and sends it once accepted, in the background; its progress goes to the
     /// logs. A problem tagged <c>xiao-unreachable</c> while the device isn't connected, or one while an update is under way.
     /// </summary>
-    public Result Update(Id<Device> deviceId, FirmwareImage image)
+    public Result Update(Id<Device> deviceId, FirmwareImage image, bool hold = false)
     {
         DeviceSession? session;
         lock (_lock)
         {
             if (!_sessions.TryGetValue(deviceId, out session))
             {
-                return new ResultProblem("Its device is not connected.") { Tags = ["xiao-unreachable"], IsRetryable = true };
+                return Unreachable();
+            }
+
+            if (_boots.TryGetValue(deviceId, out var boot) && boot.OnTrial)
+            {
+                return new ResultProblem("Its device's image is on trial: confirm or reject it first.");
             }
 
             if (!_updating.Add(deviceId))
             {
                 return new ResultProblem("Its device is being updated already.");
             }
+
+            var now = time.GetUtcNow();
+            _updates[deviceId] = new Contract.DeviceUpdate
+            {
+                Version = image.Version,
+                Hold = hold,
+                Phase = Contract.DeviceUpdatePhase.Sending,
+                Reason = null,
+                StartedAt = now,
+                ChangedAt = now,
+            };
         }
 
         _ = Task.Run(async () =>
@@ -211,6 +309,117 @@ public sealed class DeviceHub(
         });
         return Result.Success();
     }
+
+    private static ResultProblem Unreachable() =>
+        new("Its device is not connected.") { Tags = ["xiao-unreachable"], IsRetryable = true };
+
+    private async Task<Result> DecideAsync(Id<Device> deviceId, bool confirm, CancellationToken cancellationToken)
+    {
+        DeviceSession? session;
+        lock (_lock)
+        {
+            if (!_sessions.TryGetValue(deviceId, out session))
+            {
+                return Unreachable();
+            }
+
+            if (!_boots.TryGetValue(deviceId, out var boot) || !boot.OnTrial)
+            {
+                return new ResultProblem("Its device's image is not on trial.");
+            }
+
+            if (!_updating.Add(deviceId))
+            {
+                return new ResultProblem("Its device is being updated already.");
+            }
+        }
+
+        try
+        {
+            var answer = await session.RequestAsync(
+                id => confirm ? new FirmwareConfirm { Id = id } : new FirmwareReject { Id = id },
+                AnswerTimeout,
+                cancellationToken);
+            if (answer.TryPickProblems(out var problems, out var message))
+            {
+                return problems;
+            }
+
+            if (message is not Ack { Ok: true })
+            {
+                return new ResultProblem("It refused: {0}", message is Ack refused ? refused.Reason ?? "no reason given." : "no answer.");
+            }
+
+            lock (_lock)
+            {
+                if (confirm && _boots.TryGetValue(deviceId, out var boot))
+                {
+                    _boots[deviceId] = boot with { OnTrial = false, TrialEndsAt = null };
+                }
+
+                if (_updates.TryGetValue(deviceId, out var update) && update.Phase is Contract.DeviceUpdatePhase.Rebooting or Contract.DeviceUpdatePhase.Trial)
+                {
+                    SetUpdate(deviceId, update, confirm ? Contract.DeviceUpdatePhase.Confirmed : Contract.DeviceUpdatePhase.Rejected, null);
+                }
+            }
+
+            logger.LogInformation(
+                confirm ? "Device {DeviceId} keeps its new image." : "Device {DeviceId} drops its new image and restarts into its old one.",
+                deviceId.Value.Value);
+            return Result.Success();
+        }
+        catch (Exception exception) when (exception is WebSocketException or ObjectDisposedException or InvalidOperationException)
+        {
+            return new ResultProblem("Its device's link closed before it answered.") { Tags = ["xiao-unreachable"], IsRetryable = true };
+        }
+        finally
+        {
+            lock (_lock)
+            {
+                _updating.Remove(deviceId);
+            }
+        }
+    }
+
+    // Under _lock.
+    private void SetUpdate(Id<Device> deviceId, Contract.DeviceUpdate update, Contract.DeviceUpdatePhase phase, string? reason)
+    {
+        if (update.Phase == phase)
+        {
+            return;
+        }
+
+        _updates[deviceId] = update with { Phase = phase, Reason = reason, ChangedAt = time.GetUtcNow() };
+        logger.LogInformation(
+            "Device {DeviceId}'s update to {Version}: {Phase}{Reason}.",
+            deviceId.Value.Value,
+            update.Version,
+            phase,
+            reason is null ? string.Empty : $" ({reason})");
+    }
+
+    // The update leaves `sending` (failed, or rebooting into the new image); later phases come from the device's return.
+    private void UpdateSent(Id<Device> deviceId, Contract.DeviceUpdatePhase phase, string? reason)
+    {
+        lock (_lock)
+        {
+            if (_updates.TryGetValue(deviceId, out var update) && update.Phase == Contract.DeviceUpdatePhase.Sending)
+            {
+                SetUpdate(deviceId, update, phase, reason);
+            }
+        }
+    }
+
+    private static Contract.DeviceResetReason ResetReasonOf(ResetReason reason) =>
+        reason switch
+        {
+            ResetReason.PowerOn => Contract.DeviceResetReason.PowerOn,
+            ResetReason.Brownout => Contract.DeviceResetReason.Brownout,
+            ResetReason.Software => Contract.DeviceResetReason.Software,
+            ResetReason.Watchdog => Contract.DeviceResetReason.Watchdog,
+            ResetReason.Panic => Contract.DeviceResetReason.Panic,
+            _ => Contract.DeviceResetReason.Other,
+        };
 
     private DeviceSession? SessionOf(Id<Device> deviceId)
     {
@@ -274,11 +483,9 @@ public sealed class DeviceHub(
             var accepted = await session.NextAnswerAsync(answers, AnswerTimeout, CancellationToken.None);
             if (accepted is not Ack { Ok: true })
             {
-                logger.LogWarning(
-                    "Device {DeviceId} didn't take firmware {Version}: {Reason}",
-                    deviceId.Value.Value,
-                    image.Version,
-                    accepted is Ack refused ? refused.Reason ?? "refused" : "no answer");
+                var reason = accepted is Ack refused ? refused.Reason ?? "refused" : "no answer";
+                logger.LogWarning("Device {DeviceId} didn't take firmware {Version}: {Reason}", deviceId.Value.Value, image.Version, reason);
+                UpdateSent(deviceId, Contract.DeviceUpdatePhase.Failed, $"the device refused it: {reason}");
                 return;
             }
 
@@ -321,6 +528,7 @@ public sealed class DeviceHub(
         catch (Exception exception) when (exception is System.Threading.Channels.ChannelClosedException or WebSocketException or ObjectDisposedException)
         {
             logger.LogInformation("Device {DeviceId}'s link closed during the firmware update.", deviceId.Value.Value);
+            UpdateSent(deviceId, Contract.DeviceUpdatePhase.Failed, "the link closed during the transfer");
         }
         finally
         {
@@ -335,15 +543,18 @@ public sealed class DeviceHub(
         {
             case FirmwareProgress { Phase: FirmwarePhase.Failed } failed:
                 logger.LogWarning("Device {DeviceId}'s firmware update failed: {Reason}", deviceId.Value.Value, failed.Reason);
+                UpdateSent(deviceId, Contract.DeviceUpdatePhase.Failed, failed.Reason ?? "the device gave no reason");
                 return false;
             case FirmwareProgress { Phase: FirmwarePhase.Rebooting }:
                 logger.LogInformation("Device {DeviceId} took its new firmware and reboots into it on trial.", deviceId.Value.Value);
+                UpdateSent(deviceId, Contract.DeviceUpdatePhase.Rebooting, null);
                 return false;
             case FirmwareProgress progress:
                 acknowledged = progress.ReceivedBytes;
                 return true;
             case null:
                 logger.LogWarning("Device {DeviceId} reported no firmware progress within {Seconds} s; the update stops.", deviceId.Value.Value, ProgressTimeout.TotalSeconds);
+                UpdateSent(deviceId, Contract.DeviceUpdatePhase.Failed, $"no progress within {ProgressTimeout.TotalSeconds} s");
                 return false;
             default:
                 return true;
@@ -381,11 +592,28 @@ public sealed class DeviceHub(
                 break;
             case DeviceLink.Health health:
                 logger.LogDebug(
-                    "Health: RSSI {Rssi} dBm, {FreeHeap} bytes free, {Temperature} °C, up {Uptime} s.",
+                    "Health: RSSI {Rssi} dBm, {FreeHeap} bytes free (lowest {MinFreeHeap}), {Temperature} °C, up {Uptime} s.",
                     health.Rssi,
                     health.FreeHeapBytes,
+                    health.MinFreeHeapBytes,
                     health.ChipTemperatureCelsius,
                     health.UptimeSeconds);
+                UpdateBoot(deviceId, session, boot => boot with { FreeHeapBytes = health.FreeHeapBytes, MinFreeHeapBytes = health.MinFreeHeapBytes });
+                break;
+            case FirmwareStatus status:
+                logger.LogInformation(
+                    "Firmware: app {AppSha256}, bootloader {BootloaderSha256}{Trial}.",
+                    status.AppSha256 ?? "unknown",
+                    status.BootloaderSha256 ?? "unknown",
+                    status.TrialSecondsLeft is { } left ? $", on trial for {left} s more" : string.Empty);
+                var trialEndsAt = status.TrialSecondsLeft is { } seconds ? time.GetUtcNow().AddSeconds(seconds) : (DateTimeOffset?)null;
+                UpdateBoot(deviceId, session, boot => boot with
+                {
+                    AppSha256 = status.AppSha256,
+                    BootloaderSha256 = status.BootloaderSha256,
+                    OnTrial = status.PendingVerify,
+                    TrialEndsAt = trialEndsAt,
+                });
                 break;
             case StateReport:
                 break;
@@ -395,6 +623,18 @@ public sealed class DeviceHub(
         }
 
         return Task.CompletedTask;
+    }
+
+    // Only while the session is the device's connection: an older socket's late message changes nothing.
+    private void UpdateBoot(Id<Device> deviceId, DeviceSession session, Func<Contract.DeviceBoot, Contract.DeviceBoot> change)
+    {
+        lock (_lock)
+        {
+            if (_sessions.GetValueOrDefault(deviceId) == session && _boots.TryGetValue(deviceId, out var boot))
+            {
+                _boots[deviceId] = change(boot);
+            }
+        }
     }
 
     private static LogLevel LevelOf(DeviceLink.LogLevel level) =>
