@@ -144,6 +144,15 @@ export const firmwareBuild = implement(
     } else {
       await installBun(ctx);
       await ctx.sh(PREPARE, { cwd: tree });
+      // The ESP-IDF build (about 1 GB) goes to the container's own filesystem: the step's work volume is limited to
+      // 1 GiB and evicts the pod. A link, not CARGO_TARGET_DIR: esp-idf-sys finds the crate's components (the
+      // websocket client) from the target directory's parent.
+      await ctx.sh(
+        'mkdir -p /var/tmp/xiao-target && ln -sfn /var/tmp/xiao-target firmware/xiao/target',
+        {
+          cwd: tree,
+        },
+      );
       await ctx.sh(
         // The step's log keeps stderr: the build's own output goes there too. Under the pod's shell export.sh can't
         // find its own path; IDF_PATH_FORCE makes it take the image's IDF_PATH.
