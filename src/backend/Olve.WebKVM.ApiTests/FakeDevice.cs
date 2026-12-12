@@ -218,9 +218,9 @@ public sealed class FakeDevice : IAsyncDisposable
                 }
             }
         }
-        catch (Exception exception) when (exception is WebSocketException or OperationCanceledException or ObjectDisposedException)
+        catch (Exception exception) when (exception is WebSocketException or IOException or OperationCanceledException or ObjectDisposedException)
         {
-            // The service dropped the socket, or the test is over.
+            // The service dropped the socket (the test host reports a send after its close as IOException), or the test is over.
         }
         finally
         {
