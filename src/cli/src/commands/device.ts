@@ -3,9 +3,13 @@ import {
   deviceSetupsConfirm,
   deviceSetupsCreate,
   deviceSetupsGet,
+  switchesConfirmDevice,
+  switchesGetDevice,
+  switchesRejectDevice,
   switchesResetDevice,
   switchesUpdateDevice,
   type DeviceSetup,
+  type DeviceStatus,
 } from '@api/index';
 import { apiError, call } from '../api';
 import { CliError, ExitCode, UsageError } from '../errors';
@@ -29,6 +33,31 @@ function setupRows(setup: DeviceSetup): string[] {
       ],
     ],
   );
+}
+
+function statusLines(key: string, status: DeviceStatus): string[] {
+  const boot = status.boot;
+  const update = status.update;
+  const lines = [
+    `${key}: firmware ${status.firmware}, ${status.connected ? 'connected' : 'not connected'}`,
+  ];
+  if (boot) {
+    lines.push(
+      `boot ${boot.bootId} (${boot.resetReason}) on ${boot.slot} since ${utc(boot.connectedAt)}${boot.safeMode ? ', safe mode' : ''}`,
+      boot.onTrial
+        ? `on trial${boot.trialEndsAt ? ` until ${utc(boot.trialEndsAt)}` : ''}: wkvm device confirm-update | reject-update ${key}`
+        : 'not on trial',
+      `app ${boot.appSha256 ?? '-'}`,
+      `bootloader ${boot.bootloaderSha256 ?? '-'}`,
+      `heap ${boot.freeHeapBytes ?? '-'} bytes free, lowest ${boot.minFreeHeapBytes ?? '-'}`,
+    );
+  }
+  if (update) {
+    lines.push(
+      `update to ${update.version}${update.hold ? ' (held)' : ''}: ${update.phase}${update.reason ? ` (${update.reason})` : ''} at ${utc(update.changedAt)}`,
+    );
+  }
+  return lines;
 }
 
 const getSetup = (ctx: CommandContext, id: string) =>
@@ -238,12 +267,70 @@ export const deviceCommands: Command[] = [
     noun: 'device',
     verb: 'update',
     operands: 1,
+    flags: ['hold'],
     summary: "Offer a switch's device the firmware this service ships",
+    detail: `wkvm device update <switch> [--hold]
+
+  The device installs it and restarts into it on trial; the service confirms it once the device is
+  back on it. Follow it with \`wkvm device status <switch>\`.
+  --hold  Leave the new image on trial for \`wkvm device confirm-update\` or \`reject-update\`; the
+          device goes back to its old image by itself after 10 minutes without either`,
     async run(ctx) {
       const sw = await resolveSwitch(ctx, ctx.args.operand(0)!);
-      await call(switchesUpdateDevice({ client: ctx.api, path: { id: sw.id } }));
+      const hold = ctx.args.flag('hold');
+      await call(
+        switchesUpdateDevice({
+          client: ctx.api,
+          path: { id: sw.id },
+          query: hold ? { hold } : undefined,
+        }),
+      );
+      ctx.out.emit({ id: sw.id, key: sw.key, hold }, () =>
+        ctx.out.line(
+          `${sw.key}'s device is offered the update${hold ? ', held on trial' : ''}.`,
+        ),
+      );
+    },
+  },
+  {
+    noun: 'device',
+    verb: 'status',
+    operands: 1,
+    summary: "A switch's device: its boot, its trial, its hashes and its latest update",
+    async run(ctx) {
+      const sw = await resolveSwitch(ctx, ctx.args.operand(0)!);
+      const status = await call(
+        switchesGetDevice({ client: ctx.api, path: { id: sw.id } }),
+      );
+      ctx.out.emit(status, () => ctx.out.lines(statusLines(sw.key, status)));
+    },
+  },
+  {
+    noun: 'device',
+    verb: 'confirm-update',
+    operands: 1,
+    summary: "Keep the image a switch's device runs on trial",
+    async run(ctx) {
+      const sw = await resolveSwitch(ctx, ctx.args.operand(0)!);
+      await call(switchesConfirmDevice({ client: ctx.api, path: { id: sw.id } }));
       ctx.out.emit({ id: sw.id, key: sw.key }, () =>
-        ctx.out.line(`${sw.key}'s device is offered the update.`),
+        ctx.out.line(`${sw.key}'s device keeps its new image.`),
+      );
+    },
+  },
+  {
+    noun: 'device',
+    verb: 'reject-update',
+    operands: 1,
+    summary:
+      "Drop the image a switch's device runs on trial: it restarts into its old one",
+    async run(ctx) {
+      const sw = await resolveSwitch(ctx, ctx.args.operand(0)!);
+      await call(switchesRejectDevice({ client: ctx.api, path: { id: sw.id } }));
+      ctx.out.emit({ id: sw.id, key: sw.key }, () =>
+        ctx.out.line(
+          `${sw.key}'s device drops its new image and restarts into its old one.`,
+        ),
       );
     },
   },

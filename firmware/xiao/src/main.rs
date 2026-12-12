@@ -57,11 +57,23 @@ pub enum Event {
     Ota(u32, webkvm_protocol::ota::Event),
 }
 
+impl Shared {
+    /// While the image is on trial: the seconds until it rolls back unless WebKVM confirms it.
+    pub fn trial_seconds_left(&self) -> Option<u32> {
+        if !self.pending_verify.load(Ordering::Relaxed) {
+            return None;
+        }
+        Some(self.trial_ms.saturating_sub(sys::uptime_ms()) / 1000)
+    }
+}
+
 /// What the threads share.
 pub struct Shared {
     pub info: DeviceInfo,
     pub safe_mode: bool,
     pub pending_verify: AtomicBool,
+    /// The trial's deadline (uptime, ms), set at boot: setup finishing during the trial doesn't shorten it.
+    pub trial_ms: u32,
     pub provisioned: AtomicBool,
     pub store: Store,
     pub wifi: Mutex<Wifi>,
@@ -154,6 +166,7 @@ fn run() -> anyhow::Result<()> {
         info,
         safe_mode,
         pending_verify: AtomicBool::new(running.pending_verify),
+        trial_ms: if provisioning.is_some() { TRIAL_MS } else { TRIAL_UNPROVISIONED_MS },
         provisioned: AtomicBool::new(provisioning.is_some()),
         store,
         wifi: Mutex::new(wifi),
@@ -254,11 +267,8 @@ fn watch(shared: Arc<Shared>, mut guard: BootGuard, mut portal: Option<portal::P
         }
 
         let provisioned = shared.provisioned.load(Ordering::Relaxed);
-        if shared.pending_verify.load(Ordering::Relaxed) {
-            let deadline = if provisioned { TRIAL_MS } else { TRIAL_UNPROVISIONED_MS };
-            if now >= deadline {
-                ota::roll_back();
-            }
+        if shared.trial_seconds_left() == Some(0) {
+            ota::roll_back("WebKVM never confirmed this image");
         }
 
         if provisioned && !wifi::is_up() && elapsed(now, wifi::changed_at()) >= WIFI_DOWN_RESTART_MS {

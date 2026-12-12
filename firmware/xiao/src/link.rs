@@ -280,6 +280,7 @@ impl Link {
             out.push(session.health(
                 sys::rssi(),
                 sys::free_heap(),
+                sys::heap_low_water(),
                 if t.is_finite() { t as f64 } else { 0.0 },
                 sys::uptime_s(),
             ));
@@ -302,9 +303,6 @@ impl Link {
                 }
                 Action::Welcomed { setup } => {
                     log::info!(target: "link", "welcomed{}", if setup { " for setup" } else { "" });
-                    if self.shared.pending_verify.swap(false, Ordering::Relaxed) {
-                        ota::mark_valid();
-                    }
                 }
                 Action::Adopted => {
                     sys::log_memory("adopted");
@@ -317,6 +315,30 @@ impl Link {
                             let msg = s.state(state);
                             send(socket, &msg);
                         }
+                    }
+                    self.send_firmware_status(socket);
+                }
+                Action::FirmwareConfirm { reply_to } => {
+                    let on_trial = self.shared.pending_verify.swap(false, Ordering::Relaxed);
+                    if on_trial {
+                        ota::mark_valid();
+                    }
+                    if let Some(s) = socket.session.as_mut() {
+                        let msg = s.trial_answer(reply_to, on_trial);
+                        send(socket, &msg);
+                    }
+                    self.send_firmware_status(socket);
+                }
+                Action::FirmwareReject { reply_to } => {
+                    let on_trial = self.shared.pending_verify.load(Ordering::Relaxed);
+                    if let Some(s) = socket.session.as_mut() {
+                        let msg = s.trial_answer(reply_to, on_trial);
+                        send(socket, &msg);
+                    }
+                    if on_trial {
+                        sys::sleep_ms(300);
+                        socket.client.close();
+                        ota::roll_back("WebKVM rejected this image");
                     }
                 }
                 Action::Press { reply_to, input } => {
@@ -384,7 +406,8 @@ impl Link {
         } else {
             None
         };
-        let offer = check_offer(version, size, sha256, &self.shared.info.firmware, ota::slot_size(), busy)?;
+        let on_trial = self.shared.pending_verify.load(Ordering::Relaxed);
+        let offer = check_offer(version, size, sha256, &self.shared.info.firmware, on_trial, ota::slot_size(), busy)?;
         let writer = SlotWriter::begin().map_err(|e| e.to_string())?;
         log::info!(target: "ota", "taking firmware {version}, {size} bytes");
         *job = Some(OtaJob { reply_to, image: ImageReceiver::new(offer, writer) });
@@ -421,6 +444,16 @@ impl Link {
             sys::sleep_ms(500);
             socket.client.close();
             sys::restart();
+        }
+    }
+
+    /// What the device runs: the hashes and the trial.
+    fn send_firmware_status(&self, socket: &mut Socket) {
+        let (app, bootloader) = ota::hashes();
+        let trial = self.shared.trial_seconds_left();
+        if let Some(s) = socket.session.as_mut() {
+            let msg = s.firmware_status(app, bootloader, trial);
+            send(socket, &msg);
         }
     }
 

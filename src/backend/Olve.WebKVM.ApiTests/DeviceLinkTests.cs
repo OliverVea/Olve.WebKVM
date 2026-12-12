@@ -319,6 +319,196 @@ public class DeviceLinkTests(ApiTarget target)
         await Assert.That((await GetSwitchAsync(client, switchId)).Connection.UpdateAvailable).IsNull();
     }
 
+    [Test]
+    public async Task UpdateDevice_TheDeviceBackOnTrial_IsConfirmed()
+    {
+        Skip.Unless(target.IsInProcess, "The service ships a test firmware image in process only.");
+        using var timeout = new CancellationTokenSource(Deadline);
+        using var client = target.CreateAuthenticatedClient();
+        var (setUp, switchId) = await SetUpAsync(client, timeout.Token);
+        await using var cleanup = new DeviceSwitch(client, switchId);
+        await using var device = await UpdateAndRestartAsync(client, setUp, switchId, hold: false, timeout.Token);
+
+        var confirm = await device.NextAsync("firmware-confirm", timeout.Token);
+        var status = await WaitForDeviceAsync(client, switchId, s => s.Update?.Phase == "confirmed" && s.Boot?.OnTrial == false, timeout.Token);
+
+        await Assert.That(confirm).IsNotNull();
+        await Assert.That(device.OnTrial).IsFalse();
+        await Assert.That(status.Firmware).IsEqualTo(ApiFactory.FirmwareVersion);
+        await Assert.That(status.Update!.Hold).IsFalse();
+        await Assert.That(status.Boot!.AppSha256).IsEqualTo(FakeDevice.AppSha256);
+        await Assert.That(status.Boot.BootloaderSha256).IsEqualTo(FakeDevice.BootloaderSha256);
+        await Assert.That(status.Boot.Slot).IsEqualTo("ota_1");
+        await Assert.That(status.Boot.TrialEndsAt).IsNull();
+    }
+
+    [Test]
+    public async Task UpdateDevice_Held_StaysOnTrial_UntilRejected_AndAnotherUpdateWaits409()
+    {
+        Skip.Unless(target.IsInProcess, "The service ships a test firmware image in process only.");
+        using var timeout = new CancellationTokenSource(Deadline);
+        using var client = target.CreateAuthenticatedClient();
+        var (setUp, switchId) = await SetUpAsync(client, timeout.Token);
+        await using var cleanup = new DeviceSwitch(client, switchId);
+        await using var device = await UpdateAndRestartAsync(client, setUp, switchId, hold: true, timeout.Token);
+
+        var onTrial = await WaitForDeviceAsync(client, switchId, s => s.Update?.Phase == "trial" && s.Boot?.TrialEndsAt is not null, timeout.Token);
+        using var again = await client.PostAsync($"/api/switches/{switchId}/device/update", null, timeout.Token);
+        using var rejected = await client.PostAsync($"/api/switches/{switchId}/device/reject", null, timeout.Token);
+        await device.Closed.WaitAsync(timeout.Token);
+        var after = await GetDeviceAsync(client, switchId);
+
+        await Assert.That(onTrial.Update!.Hold).IsTrue();
+        await Assert.That(onTrial.Boot!.OnTrial).IsTrue();
+        await Assert.That(again.StatusCode).IsEqualTo(HttpStatusCode.Conflict);
+        await Assert.That(rejected.StatusCode).IsEqualTo(HttpStatusCode.Accepted);
+        await Assert.That(after.Update!.Phase).IsEqualTo("rejected");
+    }
+
+    [Test]
+    public async Task UpdateDevice_TheDeviceBackOnItsOldImage_IsRolledBack()
+    {
+        Skip.Unless(target.IsInProcess, "The service ships a test firmware image in process only.");
+        using var timeout = new CancellationTokenSource(Deadline);
+        using var client = target.CreateAuthenticatedClient();
+        var (setUp, switchId) = await SetUpAsync(client, timeout.Token);
+        await using var cleanup = new DeviceSwitch(client, switchId);
+        await using var device = await UpdateAndRestartAsync(client, setUp, switchId, hold: true, timeout.Token, cameBackOn: FakeDevice.Firmware);
+
+        var status = await WaitForDeviceAsync(client, switchId, s => s.Update?.Phase == "rolledBack", timeout.Token);
+
+        await Assert.That(status.Firmware).IsEqualTo(FakeDevice.Firmware);
+        await Assert.That(status.Update!.Reason).IsEqualTo($"the device came back on {FakeDevice.Firmware}");
+    }
+
+    [Test]
+    public async Task UpdateDevice_Held_TheLinkDroppingBeforeRebooting_StillHoldsTheImageOnTrial()
+    {
+        Skip.Unless(target.IsInProcess, "The service ships a test firmware image in process only.");
+        using var timeout = new CancellationTokenSource(Deadline);
+        using var client = target.CreateAuthenticatedClient();
+        var (setUp, switchId) = await SetUpAsync(client, timeout.Token);
+        await using var cleanup = new DeviceSwitch(client, switchId);
+        setUp.DropsBeforeRebooting = true;
+
+        using var update = await client.PostAsync($"/api/switches/{switchId}/device/update?hold=true", null, timeout.Token);
+        await setUp.FirmwareReceived.Task.WaitAsync(timeout.Token);
+        await WaitForDeviceAsync(client, switchId, s => s.Update?.Phase == "failed", timeout.Token);
+        await setUp.DisposeAsync();
+        await using var device = await FakeDevice.ReconnectAsync(target, setUp, timeout.Token, ApiFactory.FirmwareVersion, onTrial: true);
+        var status = await WaitForDeviceAsync(client, switchId, s => s.Update?.Phase == "trial" && s.Boot?.TrialEndsAt is not null, timeout.Token);
+        await device.SendHealthAsync();
+        await WaitForDeviceAsync(client, switchId, s => s.Boot?.MinFreeHeapBytes is not null, timeout.Token);
+
+        await Assert.That(status.Boot!.OnTrial).IsTrue();
+        await Assert.That(device.OnTrial).IsTrue();
+    }
+
+    [Test]
+    public async Task Setup_OfADeviceOnTrial_ConfirmsItsImage_OnceItStoredItsCredential()
+    {
+        SkipUnlessFakeDevices();
+        using var timeout = new CancellationTokenSource(Deadline);
+        using var client = target.CreateAuthenticatedClient();
+        var (device, switchId) = await SetUpAsync(client, timeout.Token, onTrial: true);
+        await using var _ = device;
+        await using var cleanup = new DeviceSwitch(client, switchId);
+
+        await device.NextAsync("firmware-confirm", timeout.Token);
+        var status = await WaitForDeviceAsync(client, switchId, s => s.Boot?.OnTrial == false, timeout.Token);
+
+        await Assert.That(device.OnTrial).IsFalse();
+        await Assert.That(status.Update).IsNull();
+    }
+
+    [Test]
+    public async Task ADeviceOnTrial_ThatNoUpdateHolds_IsConfirmed()
+    {
+        SkipUnlessFakeDevices();
+        using var timeout = new CancellationTokenSource(Deadline);
+        using var client = target.CreateAuthenticatedClient();
+        var (setUp, switchId) = await SetUpAsync(client, timeout.Token);
+        await using var cleanup = new DeviceSwitch(client, switchId);
+        await setUp.DisposeAsync();
+        await using var device = await FakeDevice.ReconnectAsync(target, setUp, timeout.Token, "0.2.0-test", onTrial: true);
+
+        await device.NextAsync("firmware-confirm", timeout.Token);
+        var status = await WaitForDeviceAsync(client, switchId, s => s.Boot?.OnTrial == false, timeout.Token);
+
+        await Assert.That(status.Firmware).IsEqualTo("0.2.0-test");
+        await Assert.That(status.Update).IsNull();
+    }
+
+    [Test]
+    public async Task ConfirmOrReject_WithoutATrial_Answer409_AndGetDevice_ShowsTheBootAndHealth()
+    {
+        SkipUnlessFakeDevices();
+        using var timeout = new CancellationTokenSource(Deadline);
+        using var client = target.CreateAuthenticatedClient();
+        await using var espHome = await TestSwitch.CreateAsync(client);
+        var (setUp, switchId) = await SetUpAsync(client, timeout.Token);
+        await using var cleanup = new DeviceSwitch(client, switchId);
+        await setUp.DisposeAsync();
+        await using var device = await FakeDevice.ReconnectAsync(target, setUp, timeout.Token);
+        await device.SendHealthAsync();
+
+        var status = await WaitForDeviceAsync(client, switchId, s => s.Boot?.MinFreeHeapBytes is not null && s.Boot.AppSha256 is not null, timeout.Token);
+        using var confirm = await client.PostAsync($"/api/switches/{switchId}/device/confirm", null, timeout.Token);
+        using var reject = await client.PostAsync($"/api/switches/{switchId}/device/reject", null, timeout.Token);
+        using var notADevice = await client.GetAsync($"/api/switches/{espHome.Id}/device", timeout.Token);
+
+        await Assert.That(status.Connected).IsTrue();
+        await Assert.That(status.Boot!.ResetReason).IsEqualTo("powerOn");
+        await Assert.That(status.Boot.OnTrial).IsFalse();
+        await Assert.That(status.Boot.FreeHeapBytes).IsEqualTo(151552u);
+        await Assert.That(status.Boot.MinFreeHeapBytes).IsEqualTo(98304u);
+        await Assert.That(status.Update).IsNull();
+        await Assert.That(confirm.StatusCode).IsEqualTo(HttpStatusCode.Conflict);
+        await Assert.That(reject.StatusCode).IsEqualTo(HttpStatusCode.Conflict);
+        await Assert.That(notADevice.StatusCode).IsEqualTo(HttpStatusCode.Conflict);
+    }
+
+    // Updates the set-up device, which restarts: it comes back with its credential on the shipped image, on trial, or
+    // on `cameBackOn` (its old image) when the new one didn't stick.
+    private async Task<FakeDevice> UpdateAndRestartAsync(
+        HttpClient client,
+        FakeDevice setUp,
+        Guid switchId,
+        bool hold,
+        CancellationToken cancellationToken,
+        string? cameBackOn = null)
+    {
+        using var update = await client.PostAsync($"/api/switches/{switchId}/device/update{(hold ? "?hold=true" : string.Empty)}", null, cancellationToken);
+        await Assert.That(update.StatusCode).IsEqualTo(HttpStatusCode.Accepted);
+        await setUp.FirmwareReceived.Task.WaitAsync(cancellationToken);
+        await WaitForDeviceAsync(client, switchId, s => s.Update?.Phase == "rebooting", cancellationToken);
+        await setUp.DisposeAsync();
+        return cameBackOn is null
+            ? await FakeDevice.ReconnectAsync(target, setUp, cancellationToken, ApiFactory.FirmwareVersion, onTrial: true)
+            : await FakeDevice.ReconnectAsync(target, setUp, cancellationToken, cameBackOn);
+    }
+
+    private static async Task<DeviceStatusBody> GetDeviceAsync(HttpClient client, Guid switchId)
+    {
+        using var response = await client.GetAsync($"/api/switches/{switchId}/device");
+        return await response.ReadAsync<DeviceStatusBody>();
+    }
+
+    // The device's status once it matches: the service takes the device's messages in the background.
+    private static async Task<DeviceStatusBody> WaitForDeviceAsync(HttpClient client, Guid switchId, Func<DeviceStatusBody, bool> done, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            var status = await GetDeviceAsync(client, switchId);
+            if (done(status))
+            {
+                return status;
+            }
+
+            await Task.Delay(50, cancellationToken);
+        }
+    }
+
     private void SkipUnlessFakeDevices() =>
         Skip.Unless(target.FakeDevices, $"Sets up fake devices: runs in process, or with {ApiTarget.FakeDevicesVariable}=1.");
 
@@ -373,10 +563,11 @@ public class DeviceLinkTests(ApiTarget target)
         CancellationToken cancellationToken,
         string? key = null,
         Guid? switchId = null,
-        string firmware = FakeDevice.Firmware)
+        string firmware = FakeDevice.Firmware,
+        bool onTrial = false)
     {
         var issued = await CreateSetupAsync(client, key ?? NewKey(), switchId);
-        var device = await FakeDevice.ConnectAsync(target, $"Setup {issued.SetupCode}", cancellationToken, firmware);
+        var device = await FakeDevice.ConnectAsync(target, $"Setup {issued.SetupCode}", cancellationToken, firmware, onTrial);
         var code = await device.CodeShown.Task.WaitAsync(cancellationToken);
         using var confirmed = await client.PostJsonAsync($"/api/device-setups/{issued.Id}/confirm", new { code });
         var ready = await confirmed.ReadAsync<DeviceSetupBody>();
