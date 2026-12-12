@@ -71,8 +71,9 @@ The `xiao` build needs Linux or macOS. These are the user-local steps used on th
      python3 -m venv --without-pip xiao/.embuild/espressif/python_env/idf5.5_py3.12_env
      curl -sS https://bootstrap.pypa.io/get-pip.py | xiao/.embuild/espressif/python_env/idf5.5_py3.12_env/bin/python
      ```
-3. **The pipeline** is meant to build with Espressif's `espressif/idf-rust` image, pinned by tag. It isn't set up
-   yet.
+3. **The pipeline** builds on Espressif's `espressif/idf` v5.5.6 image, pinned by digest, which brings ESP-IDF: the
+   build then uses it (`ESP_IDF_TOOLS_INSTALL_DIR=fromenv`) instead of downloading its own (CONTRIBUTING.md,
+   "Firmware").
 
 ## Build and test
 
@@ -89,24 +90,20 @@ cd src/spec && bun install && bun run compile:device
 cd firmware/protocol && cargo test
 ```
 
-**Firmware:**
-- Build it:
+**Firmware:** `tools/firmware-build.sh <out-dir>` builds the release ELF, then makes `firmware.bin` and
+`firmware.json` from it, and the `-next` twin in `next/`, as WebKVM ships them:
 
-  ```sh
-  cd firmware/xiao && cargo build --release
-  ```
+```sh
+tools/firmware-build.sh /tmp/firmware
+```
 
-- The firmware's version is `WEBKVM_VERSION`, or the crate's version when that is unset. The pipeline passes
-  WebKVM's version.
-- Make the app image with ESP-IDF's own `elf2image` flags (the ESPHome builds' flash settings and chip revisions):
-
-  ```sh
-  cd firmware/xiao
-  .embuild/espressif/python_env/idf5.5_py3.12_env/bin/python -m esptool --chip esp32c3 elf2image \
-    --flash_mode dio --flash_freq 80m --flash_size 4MB --elf-sha256-offset 0xb0 \
-    --min-rev 3 --min-rev-full 3 --max-rev-full 199 \
-    -o target/webkvm-xiao.bin target/riscv32imc-esp-espidf/release/webkvm-xiao
-  ```
+- **The version** is `tools/firmware-version.sh`'s (the crate's version plus a hash of the firmware's inputs), or
+  `WEBKVM_VERSION` when set. It isn't compiled in: `tools/firmware-image.py` writes it into the ESP-IDF app header
+  of each image, and the firmware reports the header's version. So one ELF gives images that differ only in their
+  version, and the same inputs give the same bytes (the header has no build date).
+- **The image** is made with ESP-IDF's own `elf2image` flags: the ESPHome builds' flash settings and chip
+  revisions (`tools/firmware-image.py`).
+- **The size is checked:** the script fails when the image is bigger than an app slot.
 
 ### Bench image without TLS
 
@@ -115,7 +112,7 @@ cd firmware/protocol && cargo test
 `BENCH IMAGE` at every boot. Give it a version of its own, so WebKVM shows what it is:
 
 ```sh
-cd firmware/xiao && WEBKVM_BENCH_PLAIN_WS=1 WEBKVM_VERSION=0.1.0-bench-ws cargo build --release
+WEBKVM_BENCH_PLAIN_WS=1 WEBKVM_VERSION=0.1.0-bench-ws tools/firmware-build.sh /tmp/bench
 ```
 
 The bench image also takes `crash` on the console, which panics, so three in a row test safe mode.
@@ -127,7 +124,7 @@ release image, since cargo reuses the build directory.
 
 - **The release image is 1,289,680 bytes,** 70.3% of one 1.75 MiB app slot (`0x1C0000` = 1,835,008 bytes), with
   545,328 bytes to spare. The figure is for 2026-12-08.
-- **The build doesn't check the size,** so check it after a change.
+- **`tools/firmware-build.sh` checks the size** and fails on an image bigger than a slot.
 - **Three things keep the image small:**
   - typify's pattern checks run in `protocol/src/pattern.rs`, not the `regress` engine (about 150 KB).
     `protocol/build.rs` rewrites them, and fails on a pattern that module can't check.

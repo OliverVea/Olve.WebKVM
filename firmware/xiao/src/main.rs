@@ -33,7 +33,6 @@ use link::Target;
 use store::Store;
 use wifi::Wifi;
 
-const FIRMWARE: &str = env!("WEBKVM_FIRMWARE_VERSION");
 const BOOT_HOLD_MS: u32 = 10_000;
 const TRIAL_MS: u32 = 10 * 60_000;
 const TRIAL_UNPROVISIONED_MS: u32 = 30 * 60_000;
@@ -130,7 +129,7 @@ fn run() -> anyhow::Result<()> {
     }
     let safe_mode = guard.safe_mode();
     let info = DeviceInfo {
-        firmware: FIRMWARE.to_string(),
+        firmware: sys::firmware_version().to_string(),
         boot_id: sys::boot_id(),
         reset_reason: reason,
         ota_slot: running.slot,
@@ -139,8 +138,8 @@ fn run() -> anyhow::Result<()> {
     };
     #[cfg(bench_plain_ws)]
     log::warn!(target: "webkvm", "BENCH IMAGE: the link dials plain ws:// without TLS; never ship it");
-    log::info!(target: "webkvm", "WebKVM firmware {FIRMWARE} on ota_{}{}, reset: {reason:?}, boot {}",
-        running.slot, if running.pending_verify { " (on trial)" } else { "" }, info.boot_id);
+    log::info!(target: "webkvm", "WebKVM firmware {} on ota_{}{}, reset: {reason:?}, boot {}",
+        info.firmware, running.slot, if running.pending_verify { " (on trial)" } else { "" }, info.boot_id);
     if safe_mode {
         log::error!(target: "webkvm", "safe mode: {} crashes in a row; the switch's lines stay off", boot::SAFE_MODE_CRASHES);
     }

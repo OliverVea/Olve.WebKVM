@@ -63,5 +63,8 @@ COPY --from=build /app .
 # Static SPA served at / by UseStaticFiles + the index fallback (see Program.cs).
 COPY --from=frontend /repo/src/frontend/dist ./wwwroot
 COPY --from=cli /repo/artifacts/cli ./cli
+# The XIAO firmware this image ships (Devices:FirmwareDirectory): the pipeline's firmware-build puts it in
+# firmware/dist; a local build has only its README there, and ships none.
+COPY firmware/dist/ ./firmware/
 
 ENTRYPOINT ["./Olve.WebKVM"]
