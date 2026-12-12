@@ -3,6 +3,7 @@
   "id": 8,
   "rssi": -58,
   "freeHeapBytes": 151552,
+  "minFreeHeapBytes": 98304,
   "chipTemperatureCelsius": 41.5,
   "uptimeSeconds": 3600
 }
