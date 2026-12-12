@@ -241,7 +241,7 @@ tar -xzf emu.tar.gz`,
     await ctx.sh(`cp ${dist}/bootloader.bin ${dist}/partition-table.bin ${dist}/next/`);
     const url = release.url ?? serviceUrl(release);
     await ctx.sh(
-      `. "$IDF_PATH/export.sh" >/dev/null && python tools/firmware-emu.py --emu ${emu}/${EMULATOR.binary} --api ${url} --link-host ${linkHost} --old firmware/dist/next --new-dir firmware/dist --new-version '${manifest.version}' --token-env BETA_TOKEN --work ${ctx.tmpDir}/work 1>&2`,
+      `export IDF_PATH_FORCE=1 && . "$IDF_PATH/export.sh" 1>&2 && python tools/firmware-emu.py --emu ${emu}/${EMULATOR.binary} --api ${url} --link-host ${linkHost} --old firmware/dist/next --new-dir firmware/dist --new-version '${manifest.version}' --token-env BETA_TOKEN --work ${ctx.tmpDir}/work 1>&2`,
       { cwd: tree, env: { BETA_TOKEN: ctx.secrets.BETA_TOKEN }, idleTimeoutSeconds: 600 },
     );
     ctx.log('emulated OTA cases passed', { version: manifest.version });
