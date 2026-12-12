@@ -285,7 +285,9 @@ their switches again; they run in process, or when `API_FAKE_DEVICES=1`, which `
 `beta-test`: it reaches beta's in-cluster Service, which serves `/device/link` without the LAN route, and a fake
 device's switch presses only the fake. Each run leaves its removed devices on beta as revoked tombstones: in
 memory until the next deploy, or in `devices.json` with `Storage:Mode` `Persistent`.
-The firmware transfer runs in process only, where `ApiFactory` ships a test image. A fake device also sends `log`,
+The firmware transfer runs in process only, where `ApiFactory` ships a test image; against beta, which ships
+`firmware-build`'s image, `beta-test` passes its version in `API_SHIPPED_FIRMWARE`, the update the tests expect a
+device to be offered. A fake device also sends `log`,
 `serial` and `health` lines; nothing reads them through the API yet, so the test checks that the link carries on
 after them (in the AOT binary, a message type without its serializer would end it). The unit tests read the
 device contract's golden examples (`src/spec/device/examples/`) against its JSON Schema and its C# records,

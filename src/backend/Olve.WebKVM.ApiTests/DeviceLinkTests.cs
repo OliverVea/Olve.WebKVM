@@ -307,7 +307,7 @@ public class DeviceLinkTests(ApiTarget target)
         using var timeout = new CancellationTokenSource(Deadline);
         using var client = target.CreateAuthenticatedClient();
         await using var espHome = await TestSwitch.CreateAsync(client);
-        var (device, switchId) = await SetUpAsync(client, timeout.Token, firmware: ApiFactory.FirmwareVersion);
+        var (device, switchId) = await SetUpAsync(client, timeout.Token, firmware: target.ShippedFirmware ?? ApiFactory.FirmwareVersion);
         await using var _ = device;
         await using var cleanup = new DeviceSwitch(client, switchId);
 
@@ -513,7 +513,7 @@ public class DeviceLinkTests(ApiTarget target)
         Skip.Unless(target.FakeDevices, $"Sets up fake devices: runs in process, or with {ApiTarget.FakeDevicesVariable}=1.");
 
     // The shipped version in process; none shipped elsewhere.
-    private string? Updates() => target.IsInProcess ? ApiFactory.FirmwareVersion : null;
+    private string? Updates() => target.ShippedFirmware;
 
     private static string NewKey() => TestSwitch.NewKey();
 

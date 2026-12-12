@@ -26,6 +26,7 @@ public class ApiTarget : IAsyncInitializer, IAsyncDisposable
     public const string TokenVariable = "API_TOKEN";
     public const string MayPressVariable = "API_MAY_PRESS";
     public const string FakeDevicesVariable = "API_FAKE_DEVICES";
+    public const string ShippedFirmwareVariable = "API_SHIPPED_FIRMWARE";
     public const string EspHomeBaseUrlVariable = "API_ESPHOME_BASE_URL";
 
     /// <summary>The device link's subprotocol.</summary>
@@ -74,6 +75,14 @@ public class ApiTarget : IAsyncInitializer, IAsyncDisposable
     /// Service). A setup and its switch exist only for the test.
     /// </summary>
     public bool FakeDevices => IsInProcess || Environment.GetEnvironmentVariable(FakeDevicesVariable) == "1";
+
+    /// <summary>
+    /// The firmware version the service ships (<c>Devices:FirmwareDirectory</c>): the test image in process; at a base
+    /// URL, <c>API_SHIPPED_FIRMWARE</c> (<c>beta-test</c> sets it from <c>firmware-build</c>), or null when it ships none.
+    /// </summary>
+    public string? ShippedFirmware { get; } = Environment.GetEnvironmentVariable(BaseUrlVariable) is not { Length: > 0 }
+        ? ApiFactory.FirmwareVersion
+        : Environment.GetEnvironmentVariable(ShippedFirmwareVariable) is { Length: > 0 } version ? version : null;
 
     /// <summary>The token settings, or null in base-URL mode when the environment doesn't provide them.</summary>
     public TestTokens? Tokens { get; } = Environment.GetEnvironmentVariable(BaseUrlVariable) is { Length: > 0 }

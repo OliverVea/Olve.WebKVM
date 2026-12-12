@@ -94,14 +94,18 @@ export const betaTest = implement(
     description:
       "Runs the whole API test suite against beta in-cluster, with a machine token and fake devices on the device link; installs wkvm from beta and runs its scenarios with it (tools/cli-scenarios.sh, press-free); and checks the SPA is served and beta's Dex answers discovery with the SPA's issuer.",
     image: DOTNET_SDK_IMAGE,
-    input: { source: Source, release: HelmRelease },
+    input: { source: Source, release: HelmRelease, firmware: Source },
     secrets: [BETA_TOKEN],
     config: [AUTH, TARGET],
     timeoutSeconds: 900,
   }),
-  async ({ source, release }, ctx) => {
+  async ({ source, release, firmware }, ctx) => {
     const url = release.url ?? serviceUrl(release);
     const tree = await ctx.files.fetch(source.tree);
+    // The firmware beta ships: the tests expect devices to be offered it.
+    const shipped = await ctx.readJson<{ version: string }>(
+      `${await ctx.files.fetch(firmware.tree)}/firmware/dist/firmware.json`,
+    );
     await installBun(ctx);
     await waitHealthy(ctx, url);
     await checkSpa(ctx, url);
@@ -116,9 +120,10 @@ export const betaTest = implement(
         API_BASE_URL: url,
         API_TOKEN: ctx.secrets.BETA_TOKEN,
         API_FAKE_DEVICES: '1',
+        API_SHIPPED_FIRMWARE: shipped.version,
       },
     });
-    ctx.log('API tests passed against beta', { url });
+    ctx.log('API tests passed against beta', { url, firmware: shipped.version });
     // wkvm as a user gets it, from beta's own /download. Never WKVM_SCENARIO_MAY_PRESS: beta's ESPHome switches are
     // real; the scenarios' own switches stay unreachable there.
     await ctx.exec(['bash', 'tools/cli-scenarios.sh', url], {
