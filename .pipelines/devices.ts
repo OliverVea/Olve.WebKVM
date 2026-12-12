@@ -6,7 +6,13 @@ import {
   step,
   type Ctx,
 } from '@olivervea/pipelines';
-import { BETA_TOKEN, DEVICE_UPDATES } from './config';
+import {
+  BETA_TOKEN,
+  DEVICE_ROLLOUT,
+  DEVICE_UPDATES,
+  PROD_DEVICE_TOKEN,
+  PROD_DEVICES,
+} from './config';
 
 /** What GET /api/switches/{id}/device answers (src/spec/switches.tsp, DeviceStatus). */
 interface DeviceStatus {
@@ -239,5 +245,49 @@ export const betaDevice = implement(
       minFreeHeapBytes: beta.minFreeHeapBytes,
       switchChecks: false,
     });
+  },
+);
+
+/**
+ * Prod's devices, after prod-test: each unit in `prodDevices.units` in turn, the first being the canary (never the
+ * USB switch), updated held and checked as on beta, plus the prod test without presses: the input before and after
+ * the restart match, and JP1 agrees with the serial log's last `Routing Change`. A unit that fails is rejected
+ * (back on its old image) and the rest are left alone. Every update restarts that switch's controller-side XIAO.
+ */
+export const prodDevices = implement(
+  step({
+    name: 'prod-devices',
+    description:
+      "Updates prod's device switches (prodDevices.units) in order, canary first and never the USB switch first: each held on trial, checked as beta-device does plus the input across the restart and JP1 against the serial log, then confirmed; the first failure is rejected and stops the rest. Skipped while prodDevices is unset.",
+    image: 'alpine:3.22',
+    input: { firmware: Source, release: HelmRelease },
+    secrets: [PROD_DEVICE_TOKEN],
+    config: [PROD_DEVICES, DEVICE_ROLLOUT],
+    timeoutSeconds: 3600,
+  }),
+  async ({ firmware, release }, ctx) => {
+    const prod = ctx.config.prodDevices;
+    if (!prod) return ctx.skip('prodDevices is unset');
+    if (!ctx.config.deviceRollout)
+      throw new Error(
+        'prodDevices is set but deviceRollout is not: prod has no token for it',
+      );
+    if (prod.units[0] === prod.usbSwitch)
+      throw new Error('the USB switch is never the canary');
+    const tree = await ctx.files.fetch(firmware.tree);
+    const shipped = await ctx.readJson<{ version: string; sha256: string }>(
+      `${tree}/firmware/dist/firmware.json`,
+    );
+    const api = new WebKvm(
+      release.url ?? serviceUrl(release),
+      ctx.secrets.PROD_DEVICE_TOKEN,
+    );
+    for (const key of prod.units) {
+      await updateDevice(ctx, api, key, shipped, {
+        bootloaders: prod.bootloaders[key] ?? [],
+        minFreeHeapBytes: prod.minFreeHeapBytes,
+        switchChecks: true,
+      });
+    }
   },
 );
