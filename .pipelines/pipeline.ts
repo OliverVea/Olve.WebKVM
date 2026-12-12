@@ -94,7 +94,14 @@ let app = pipeline({
         (from) => ({ source: from.source, image: from.build }),
       ]),
   })
-  .stage([betaTest, (from) => ({ source: from.source, release: from['deploy-beta'] })])
+  .stage([
+    betaTest,
+    (from) => ({
+      source: from.source,
+      release: from['deploy-beta'],
+      firmware: from['firmware-build'],
+    }),
+  ])
   .when({ deployTo: 'prod' }, (p) =>
     p
       .select(TARGET.prod, {
