@@ -1,7 +1,14 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { implement, Source, step, type Ctx } from '@olivervea/pipelines';
-import { IMAGE } from './config';
+import {
+  HelmRelease,
+  implement,
+  serviceUrl,
+  Source,
+  step,
+  type Ctx,
+} from '@olivervea/pipelines';
+import { BETA_TOKEN, FIRMWARE_EMU, IMAGE } from './config';
 import { FIRMWARE_BUILDER_IMAGE, installBun } from './lib/toolchain';
 
 const OCI_MANIFEST = 'application/vnd.oci.image.manifest.v1+json';
@@ -160,7 +167,7 @@ export const firmwareBuild = implement(
         { cwd: tree, env, idleTimeoutSeconds: 900 },
       );
       await ctx.sh(
-        `tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf ${archive} -C firmware/dist firmware.bin firmware.json next`,
+        `tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf ${archive} -C firmware/dist firmware.bin firmware.json next bootloader.bin partition-table.bin`,
         { cwd: tree },
       );
       await cache.push(new Uint8Array(await readFile(archive)));
@@ -188,5 +195,55 @@ export const firmwareBuild = implement(
       sha: source.sha,
       tree: await ctx.output.dir(tree, { name: 'tree' }),
     };
+  },
+);
+
+// esp-emu, the ESP32 emulator the firmware's emulated OTA tests run on: pinned by version and by SHA-256.
+const EMULATOR = {
+  url: 'https://github.com/espressif/esp-emulator/releases/download/v1.5.0/esp-emu-1.5.0-x86_64-unknown-linux-gnu.tar.gz',
+  sha256: '6913e0dca08023ed0e298499a05ef05518feecfca8c6812ca93ebd9fe5adb9c9',
+  binary: 'esp-emu-1.5.0-x86_64-unknown-linux-gnu/esp-emu',
+};
+
+/**
+ * The release image's OTA and rollback on esp-emu against beta (tools/firmware-emu.py): a device set up with
+ * beta's machine token boots the `-next` image, and beta updates it to the image it ships, with resets standing in
+ * for power cuts mid-download, after the boot slot is set, during the trial and after the confirm; otadata is read
+ * back after each. Skipped while `firmwareEmu.linkHost` is unset.
+ */
+export const firmwareEmu = implement(
+  step({
+    name: 'firmware-emu',
+    description:
+      "Runs the release firmware on esp-emu against beta (tools/firmware-emu.py): an emulated device on the -next image is updated by beta to the shipped one, with resets mid-download, after the boot slot is set, during the trial and after the confirm, otadata read back after each; and a held update's reported app and bootloader hashes. Skipped while firmwareEmu.linkHost is unset.",
+    image: FIRMWARE_BUILDER_IMAGE,
+    input: { firmware: Source, release: HelmRelease },
+    secrets: [BETA_TOKEN],
+    config: [FIRMWARE_EMU],
+    timeoutSeconds: 1800,
+  }),
+  async ({ firmware, release }, ctx) => {
+    const linkHost = ctx.config.firmwareEmu?.linkHost;
+    if (!linkHost) return ctx.skip('firmwareEmu.linkHost is unset');
+    const tree = await ctx.files.fetch(firmware.tree);
+    const manifest = await ctx.readJson<{ version: string }>(
+      `${tree}/firmware/dist/firmware.json`,
+    );
+    const emu = `${ctx.tmpDir}/emu`;
+    await ctx.sh(
+      `set -eu
+mkdir -p ${emu} && cd ${emu}
+curl -fsSL -o emu.tar.gz ${EMULATOR.url}
+echo "${EMULATOR.sha256}  emu.tar.gz" | sha256sum -c -
+tar -xzf emu.tar.gz`,
+    );
+    const dist = `${tree}/firmware/dist`;
+    await ctx.sh(`cp ${dist}/bootloader.bin ${dist}/partition-table.bin ${dist}/next/`);
+    const url = release.url ?? serviceUrl(release);
+    await ctx.sh(
+      `. "$IDF_PATH/export.sh" >/dev/null && python tools/firmware-emu.py --emu ${emu}/${EMULATOR.binary} --api ${url} --link-host ${linkHost} --old firmware/dist/next --new-dir firmware/dist --new-version '${manifest.version}' --token-env BETA_TOKEN --work ${ctx.tmpDir}/work 1>&2`,
+      { cwd: tree, env: { BETA_TOKEN: ctx.secrets.BETA_TOKEN }, idleTimeoutSeconds: 600 },
+    );
+    ctx.log('emulated OTA cases passed', { version: manifest.version });
   },
 );

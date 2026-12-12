@@ -105,6 +105,26 @@ tools/firmware-build.sh /tmp/firmware
   revisions (`tools/firmware-image.py`).
 - **The size is checked:** the script fails when the image is bigger than an app slot.
 
+### Emulated OTA tests
+
+`tools/firmware-emu.py` runs an image on [esp-emu](https://github.com/espressif/esp-emulator) (v1.5.0) against a
+WebKVM. It sets a device up from the host (the device's half of the key exchange), writes the credential into the
+emulated flash's NVS (the emulator can't join the setup network, which is WPA3-only), boots the old image and has
+WebKVM update it to the one it ships. Resets stand in for power cuts: mid-download, after the boot slot is set,
+during the trial and right after the confirm. After each it reads otadata back (`read-region`), checks the device
+came back on the right image, and that it takes the next update. A held update's case checks the app and bootloader
+hashes the device reports against the files. In the pipeline, `firmware-emu` runs the release image against beta.
+Locally, with a WebKVM on the bench image (below) and `Auth:Disable=true` on a free port (not 5000–5299 on the build
+machine, which the pipelines' test slots use):
+
+```sh
+tools/firmware-emu.py --emu <esp-emu> --api http://127.0.0.1:5480 --link-host 10.0.2.1:5480 \
+  --old /tmp/bench/next --new-dir /tmp/bench --new-version <bench version>
+```
+
+The emulator's gateway (10.0.2.1) is the host's 127.0.0.1. It doesn't cover a brownout during a flash write (a
+reset is clean), real Wi-Fi, or the ESPHome bootloader the switches' XIAOs run: the emulated flash boots this build's.
+
 ### Bench image without TLS
 
 **Bench only.** For a local WebKVM without a certificate (e.g. `dotnet run` on the LAN), build with

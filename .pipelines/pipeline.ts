@@ -13,7 +13,7 @@ import {
   TARGET,
 } from './config';
 import * as M from './models';
-import { firmwareBuild } from './firmware';
+import { firmwareBuild, firmwareEmu } from './firmware';
 import { betaTest, firmwareTest, imageTest, prodTest, source, test } from './steps';
 
 // The chart's `auth` value: the pipeline's `auth`, replaced by the target's own when it sets one, and
@@ -101,6 +101,10 @@ let app = pipeline({
       release: from['deploy-beta'],
       firmware: from['firmware-build'],
     }),
+  ])
+  .stage([
+    firmwareEmu,
+    (from) => ({ firmware: from['firmware-build'], release: from['deploy-beta'] }),
   ])
   .when({ deployTo: 'prod' }, (p) =>
     p
