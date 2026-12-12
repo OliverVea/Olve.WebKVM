@@ -105,6 +105,112 @@ model DeviceConnection {
   needsSetup: boolean;
 }
 
+/** Why a device's XIAO last started, as it reported in its last `hello`. */
+enum DeviceResetReason {
+  powerOn,
+  brownout,
+  software,
+  watchdog,
+  panic,
+  other,
+}
+
+/** The boot a device switch's XIAO runs, as it reported it on its latest socket. */
+model DeviceBoot {
+  /** Its random number for this boot, 4 hex digits: a new one means the XIAO restarted. */
+  bootId: string;
+
+  resetReason: DeviceResetReason;
+
+  /** When the socket of this boot said hello. */
+  connectedAt: utcDateTime;
+
+  /** The app slot it runs from. */
+  slot: "ota_0" | "ota_1";
+
+  /**
+   * True while its image is on trial after an update: it keeps it only once confirmed
+   * (`POST /api/switches/{id}/device/confirm`), and goes back to the old image on a reject, a crash, a restart or
+   * when its deadline (`trialEndsAt`) passes.
+   */
+  onTrial: boolean;
+
+  /** While on trial: when the device gives up waiting for a confirm and goes back. Null otherwise, or unknown. */
+  trialEndsAt: utcDateTime | null;
+
+  /** True when it started in safe mode after crashing soon after starting 3 times in a row. */
+  safeMode: boolean;
+
+  /** Hex SHA-256 of the running app image: the shipped image's when it runs that. Null from older firmware. */
+  appSha256: string | null;
+
+  /** Hex SHA-256 of its bootloader image, which carries out rollbacks. Null from older firmware. */
+  bootloaderSha256: string | null;
+
+  /** Free heap in its latest health report; null before the first one. */
+  freeHeapBytes: uint32 | null;
+
+  /** The lowest free heap since it started, from its latest health report; null before one, or from older firmware. */
+  minFreeHeapBytes: uint32 | null;
+}
+
+/**
+ * Where an update this service ran stands.
+ *
+ * - `sending`: the device took the offer and the image is on its way.
+ * - `rebooting`: the device checked the image and restarts into it.
+ * - `trial`: the device reconnected on the new image, on trial, and waits for a confirm (an update with `hold`).
+ * - `confirmed`: the device keeps the new image.
+ * - `rejected`: the image was rejected (`POST …/device/reject`); the device went back to the old one.
+ * - `rolledBack`: the device came back on its old image without a reject: the new one crashed, restarted or ran
+ *   out its trial.
+ * - `failed`: the update ended before the device restarted; `reason` says why. The device runs its old image.
+ */
+enum DeviceUpdatePhase {
+  sending,
+  rebooting,
+  trial,
+  confirmed,
+  rejected,
+  rolledBack,
+  failed,
+}
+
+/** The latest update this service ran on a device. */
+model DeviceUpdate {
+  /** The firmware version offered. */
+  version: string;
+
+  /** Whether the new image waits on trial for a confirm or a reject, instead of being confirmed at once. */
+  hold: boolean;
+
+  phase: DeviceUpdatePhase;
+
+  /** Why it `failed` or was refused; null otherwise. */
+  reason: string | null;
+
+  startedAt: utcDateTime;
+  changedAt: utcDateTime;
+}
+
+/**
+ * A device switch's XIAO as the service sees it now. Memory only: after the service restarts, `boot` is null until
+ * the device connects again, and `update` is null until the next update.
+ */
+model DeviceStatus {
+  /** Whether its socket is open. */
+  connected: boolean;
+
+  /** The firmware version it last reported. */
+  firmware: string;
+
+  /** Its latest boot; null until it connected since the service started. */
+  boot: DeviceBoot | null;
+
+  /** The latest update this service ran on it since it started; null if none. */
+  update: DeviceUpdate | null;
+}
+
 /** How the service reaches a switch's XIAO: the part of a switch's configuration that depends on its firmware. */
 @discriminated(#{ envelope: "none", discriminatorPropertyName: "kind" })
 union SwitchConnection {
@@ -320,15 +426,43 @@ interface Switches {
   @post resetDevice(@path id: KvmSwitchId): DeviceCommandAccepted | NotFound | Conflict;
 
   /**
-   * Offers the device the firmware this service ships (`connection.updateAvailable`). It installs it on trial
-   * and keeps it only once it has reached the service again; `connection.firmware` shows the result. 409 for a
-   * switch that isn't a device switch, or one already on that firmware; 503 tagged `xiao-unreachable` while the
-   * device isn't connected.
+   * Offers the device the firmware this service ships (`connection.updateAvailable`). It installs it and restarts
+   * into it on trial. Without `hold`, the service confirms the new image as soon as the device reconnects on it.
+   * With `hold`, the image stays on trial until `POST …/device/confirm` or `POST …/device/reject`, and the device
+   * goes back to its old image by itself if neither comes within its deadline (`boot.trialEndsAt`, 10 minutes).
+   * An image on trial that no held update waits on (installed outside WebKVM, or before the service restarted) is
+   * confirmed when the device connects. `connection.firmware` shows the result, and `GET …/device` how the update
+   * went (`update`).
+   *
+   * 409 for a switch that isn't a device switch, a device on that firmware already, an update under way, or a
+   * device whose image is on trial (confirm or reject it first: the device takes one update at a time); 503 tagged
+   * `xiao-unreachable` while the device isn't connected.
    */
   @route("{id}/device/update")
   @post updateDevice(
     @path id: KvmSwitchId,
+    @query hold?: boolean,
   ): DeviceCommandAccepted | NotFound | Conflict | ServiceUnavailable;
+
+  /**
+   * Keeps the image the device runs on trial: it marks it valid and no longer goes back to the old one. 409 for a
+   * switch that isn't a device switch, or a device whose image isn't on trial; 503 tagged `xiao-unreachable` while
+   * the device isn't connected.
+   */
+  @route("{id}/device/confirm")
+  @post confirmDevice(@path id: KvmSwitchId): DeviceCommandAccepted | NotFound | Conflict | ServiceUnavailable;
+
+  /**
+   * Drops the image the device runs on trial: it restarts into its old image, and `update.phase` becomes `rejected`.
+   * 409 for a switch that isn't a device switch, or a device whose image isn't on trial; 503 tagged
+   * `xiao-unreachable` while the device isn't connected.
+   */
+  @route("{id}/device/reject")
+  @post rejectDevice(@path id: KvmSwitchId): DeviceCommandAccepted | NotFound | Conflict | ServiceUnavailable;
+
+  /** The switch's device as the service sees it now: its boot, its trial and its latest update. 409 for a switch that isn't a device switch. */
+  @route("{id}/device")
+  @get getDevice(@path id: KvmSwitchId): DeviceStatus | NotFound | Conflict;
 
   /**
    * Asks the switch to change to an input. Once accepted the answer is always 202, whether the switch

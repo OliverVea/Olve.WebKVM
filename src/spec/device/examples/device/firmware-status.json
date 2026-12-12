@@ -1,0 +1,8 @@
+{
+  "type": "firmware-status",
+  "id": 3,
+  "appSha256": "b13ab5147bb85a39e6b7df82e0c82bf839813661d39a18f6c86a799df743cc37",
+  "bootloaderSha256": "81059f91e24c4e1b5e0b2c3f2d8a7a0c6a9f4e1d2b3c4d5e6f708192a3b4c5d6",
+  "pendingVerify": true,
+  "trialSecondsLeft": 540
+}

@@ -82,7 +82,10 @@ enum ResetReason {
 model OtaSlot {
   slot: "ota_0" | "ota_1";
 
-  /** True on the first boot of a new image, until the device reaches the service and marks it valid. */
+  /**
+   * True while a new image is on trial: from its first boot until the service confirms it (`firmware-confirm`).
+   * Firmware from before `firmware-confirm` marks itself valid at `welcome` instead.
+   */
   pendingVerify: boolean;
 }
 
@@ -200,6 +203,10 @@ model Health {
   rssi: int32;
 
   freeHeapBytes: uint32;
+
+  /** The lowest free heap since boot. Firmware from before it leaves it out. */
+  minFreeHeapBytes?: uint32;
+
   chipTemperatureCelsius: float32;
   uptimeSeconds: uint32;
 }
@@ -219,6 +226,37 @@ model FirmwareProgress {
   phase: FirmwarePhase;
   receivedBytes: uint32;
   reason?: string;
+}
+
+/** Hex. */
+@pattern("^[0-9a-f]{64}$")
+scalar Sha256Hex extends string;
+
+/**
+ * What the device runs: sent on every device socket right after `welcome`, and again once it has taken a
+ * `firmware-confirm`. Each hash covers an image as it lies in flash, from its header to the end of its appended
+ * SHA-256, which are the bytes of its image file: `appSha256` is the `sha256` of the `firmware` offer that installed
+ * the running image, and `bootloaderSha256` the SHA-256 of the `bootloader.bin` that was flashed. A hash is null when
+ * the device can't read that image as an ESP image. Firmware from before it never sends it.
+ */
+model FirmwareStatus {
+  type: "firmware-status";
+  id: MessageId;
+
+  /** The running app image. */
+  appSha256: Sha256Hex | null;
+
+  /** The second-stage bootloader at flash offset 0, which carries out rollbacks. */
+  bootloaderSha256: Sha256Hex | null;
+
+  /** Whether the running image is on trial now (`OtaSlot.pendingVerify`). */
+  pendingVerify: boolean;
+
+  /**
+   * While on trial: the seconds left before the device stops waiting for `firmware-confirm`, marks the image invalid
+   * and restarts into the previous one. Null otherwise.
+   */
+  trialSecondsLeft: uint32 | null;
 }
 
 /** Setup only: the device's half of the key exchange, answering `setup-commit`. */
@@ -250,6 +288,7 @@ union DeviceMessage {
   log: DeviceLog,
   health: Health,
   `firmware-progress`: FirmwareProgress,
+  `firmware-status`: FirmwareStatus,
   `setup-key`: SetupKey,
 }
 
@@ -281,9 +320,10 @@ model ReplaySerial {
 
 /**
  * New firmware. The device answers `ack`; once ok, binary frames bring the image in order, and the device
- * reports `firmware-progress`. It writes the image to its other app slot, checks the size and SHA-256, boots it
- * on trial and marks it valid only once it has reached the service again; otherwise the bootloader goes back to
- * the old image.
+ * reports `firmware-progress`. It writes the image to its other app slot, checks the size and SHA-256, and boots it
+ * on trial. The image stays on trial until the service sends `firmware-confirm`. `firmware-reject`, a crash, a
+ * watchdog reset, any restart, or 10 minutes without a confirm (30 while unprovisioned) send the device back to the
+ * old image. The device refuses an offer of the version it runs, and any offer while its own image is on trial.
  */
 model FirmwareOffer {
   type: "firmware";
@@ -304,6 +344,24 @@ model ResetToSetup {
 
 model Restart {
   type: "restart";
+  id: MessageId;
+}
+
+/**
+ * Keep the image on trial: the device marks it valid, so the bootloader no longer goes back to the old one. It
+ * answers `ack`, then sends `firmware-status`. `ack` with `ok: false` when its image isn't on trial.
+ */
+model FirmwareConfirm {
+  type: "firmware-confirm";
+  id: MessageId;
+}
+
+/**
+ * Drop the image on trial: the device answers `ack`, marks the image invalid and restarts into the old one. `ack`
+ * with `ok: false` when its image isn't on trial.
+ */
+model FirmwareReject {
+  type: "firmware-reject";
   id: MessageId;
 }
 
@@ -368,6 +426,8 @@ union ServiceMessage {
   firmware: FirmwareOffer,
   reset: ResetToSetup,
   restart: Restart,
+  `firmware-confirm`: FirmwareConfirm,
+  `firmware-reject`: FirmwareReject,
   `setup-commit`: SetupCommit,
   `setup-reveal`: SetupReveal,
   credential: Credential,
