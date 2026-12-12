@@ -100,6 +100,14 @@ pub fn failed_allocs() -> u32 {
     FAILED_ALLOCS.load(Ordering::Relaxed)
 }
 
+/// The firmware's version: its ESP-IDF app header's, which tools/firmware-image.py sets in each image.
+pub fn firmware_version() -> &'static str {
+    static VERSION: OnceLock<String> = OnceLock::new();
+    VERSION.get_or_init(|| unsafe {
+        std::ffi::CStr::from_ptr((*esp_app_get_description()).version.as_ptr()).to_string_lossy().into_owned()
+    })
+}
+
 /// The lowest free heap since boot, cheaply.
 pub fn heap_low_water() -> u32 {
     unsafe { esp_get_minimum_free_heap_size() }

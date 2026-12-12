@@ -13,6 +13,7 @@ import {
   TARGET,
 } from './config';
 import * as M from './models';
+import { firmwareBuild } from './firmware';
 import { betaTest, firmwareTest, imageTest, prodTest, source, test } from './steps';
 
 // The chart's `auth` value: the pipeline's `auth`, replaced by the target's own when it sets one, and
@@ -61,15 +62,18 @@ const build = steps.imageBuild({
 let app = pipeline({
   name: 'Olve.WebKVM',
   description:
-    'Build with kaniko, run `tools/check.sh --full`, the API test suite against the AOT binary and the firmware host tests; deploy to beta with Helm and run the API test suite against it; then deploy the same image to prod and smoke-test that read-only. deployTo=beta stops after beta.',
+    'Build the XIAO firmware, then the app image (with the firmware in it) with kaniko; run `tools/check.sh --full`, the API test suite against the AOT binary and the firmware host tests; deploy to beta with Helm and run the API test suite against it; then deploy the same image to prod and smoke-test that read-only. deployTo=beta stops after beta.',
   input: M.DeployRequest,
 })
   .onPush((e) => ({ repo: e.repository.full_name, sha: e.after, deployTo: 'prod' }))
   .stage([source, (from) => ({ repo: from.input.repo, sha: from.input.sha })])
-  .stage(build, test, imageTest, firmwareTest)
+  .stage(firmwareBuild, test, imageTest, firmwareTest)
+  // Two steps make a Source: source, and firmware-build (the same tree with the firmware in it). The image is built
+  // from the second, so it ships the firmware; the deploys and tests take the first.
+  .stage([build, (from) => ({ source: from['firmware-build'] })])
   .select(TARGET.beta, {
     ssh: (p, beta) =>
-      p.stage(
+      p.stage([
         steps.helmDeployOverSsh({
           ...deployBeta(beta),
           name: 'deploy-beta',
@@ -77,23 +81,25 @@ let app = pipeline({
           target: beta,
           sshKey: SSH_PRIVATE_KEY,
         }),
-      ),
+        (from) => ({ source: from.source, image: from.build }),
+      ]),
     inCluster: (p, beta) =>
-      p.stage(
+      p.stage([
         steps.helmDeployInCluster({
           ...deployBeta(beta),
           name: 'deploy-beta',
           description: describeDeploy('beta'),
           target: beta,
         }),
-      ),
+        (from) => ({ source: from.source, image: from.build }),
+      ]),
   })
-  .stage(betaTest)
+  .stage([betaTest, (from) => ({ source: from.source, release: from['deploy-beta'] })])
   .when({ deployTo: 'prod' }, (p) =>
     p
       .select(TARGET.prod, {
         ssh: (q, prod) =>
-          q.stage(
+          q.stage([
             steps.helmDeployOverSsh({
               ...deploy('prod', prod),
               name: 'deploy-prod',
@@ -101,16 +107,18 @@ let app = pipeline({
               target: prod,
               sshKey: SSH_PRIVATE_KEY,
             }),
-          ),
+            (from) => ({ source: from.source, image: from.build }),
+          ]),
         inCluster: (q, prod) =>
-          q.stage(
+          q.stage([
             steps.helmDeployInCluster({
               ...deploy('prod', prod),
               name: 'deploy-prod',
               description: describeDeploy('prod'),
               target: prod,
             }),
-          ),
+            (from) => ({ source: from.source, image: from.build }),
+          ]),
       })
       .stage([prodTest, (from) => ({ release: from['deploy-prod'] })]),
   );
