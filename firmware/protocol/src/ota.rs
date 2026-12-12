@@ -19,17 +19,22 @@ pub struct Offer {
 }
 
 /// Checks a `firmware` offer. `busy` is why the device can't take one now (a press in progress, an update already
-/// running). The `Err` is the `ack`'s reason.
+/// running). The running image must not be on trial: it is confirmed or rejected first, and ESP-IDF would refuse to
+/// write the other slot anyway. The `Err` is the `ack`'s reason.
 pub fn check_offer(
     version: &str,
     size: u32,
     sha256_hex: &str,
     running_version: &str,
+    on_trial: bool,
     slot_size: u32,
     busy: Option<&str>,
 ) -> Result<Offer, String> {
     if let Some(why) = busy {
         return Err(why.to_string());
+    }
+    if on_trial {
+        return Err(format!("{running_version} is on trial: confirm or reject it first"));
     }
     if version == running_version {
         return Err(format!("already running {version}"));
@@ -221,15 +226,19 @@ mod tests {
     fn checks_offers() {
         let sha = "b13ab5147bb85a39e6b7df82e0c82bf839813661d39a18f6c86a799df743cc37";
         let slot = 0x1C0000;
-        assert!(check_offer("0.2.0", 1_245_184, sha, "0.1.0", slot, None).is_ok());
-        assert_eq!(check_offer("0.1.0", 10, sha, "0.1.0", slot, None).unwrap_err(), "already running 0.1.0");
-        assert!(check_offer("0.2.0", slot + 1, sha, "0.1.0", slot, None).unwrap_err().contains("bigger"));
+        assert!(check_offer("0.2.0", 1_245_184, sha, "0.1.0", false, slot, None).is_ok());
+        assert_eq!(check_offer("0.1.0", 10, sha, "0.1.0", false, slot, None).unwrap_err(), "already running 0.1.0");
+        assert!(check_offer("0.2.0", slot + 1, sha, "0.1.0", false, slot, None).unwrap_err().contains("bigger"));
         assert_eq!(
-            check_offer("0.2.0", 10, sha, "0.1.0", slot, Some("a press is in progress")).unwrap_err(),
+            check_offer("0.2.0", 10, sha, "0.1.0", false, slot, Some("a press is in progress")).unwrap_err(),
             "a press is in progress"
         );
-        assert!(check_offer("0.2.0", 10, "abc", "0.1.0", slot, None).is_err());
-        assert!(check_offer("0.2.0", 0, sha, "0.1.0", slot, None).is_err());
+        assert!(check_offer("0.2.0", 10, "abc", "0.1.0", false, slot, None).is_err());
+        assert!(check_offer("0.2.0", 0, sha, "0.1.0", false, slot, None).is_err());
+        assert_eq!(
+            check_offer("0.2.0", 10, sha, "0.1.0", true, slot, None).unwrap_err(),
+            "0.1.0 is on trial: confirm or reject it first"
+        );
     }
 
     #[test]

@@ -184,7 +184,10 @@ Nothing generated is committed. There is no C# client: the API tests talk raw HT
 | GET | `/api/switches/{id}` | Yes | One switch |
 | POST | `/api/switches/{id}/requests` | Yes | Ask for an input (`{ "input": n }`): 202 with `Location`, or 400/404/503 |
 | POST | `/api/switches/{id}/device/reset` | Yes | Reset a device switch's device to setup: 202, or 404/409 |
-| POST | `/api/switches/{id}/device/update` | Yes | Offer it the shipped firmware: 202, or 404/409/503 |
+| POST | `/api/switches/{id}/device/update` | Yes | Offer it the shipped firmware, confirmed once back unless `?hold=true`: 202, or 404/409/503 |
+| POST | `/api/switches/{id}/device/confirm` | Yes | Keep the image on trial: 202, or 404/409/503 |
+| POST | `/api/switches/{id}/device/reject` | Yes | Drop the image on trial; the device restarts into its old one: 202, or 404/409/503 |
+| GET | `/api/switches/{id}/device` | Yes | The device's latest boot (trial, hashes, heap) and latest update, from memory: 200, or 404/409 |
 | POST | `/api/device-setups` | Yes | Start setting up a device: 201 with its setup code and link host, or 400/404/409 |
 | GET | `/api/device-setups/{id}` | Yes | A setup, never its code |
 | POST | `/api/device-setups/{id}/confirm` | Yes | The code the device shows (`{ "code": "123456" }`): 200 `ready`, or 400/404/409 |

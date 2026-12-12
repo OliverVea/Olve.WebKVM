@@ -47,10 +47,11 @@ fn device_variant(m: &DeviceMessage) -> &'static str {
         DeviceMessage::Log { .. } => "log",
         DeviceMessage::Health { .. } => "health",
         DeviceMessage::FirmwareProgress { .. } => "firmware-progress",
+        DeviceMessage::FirmwareStatus { .. } => "firmware-status",
         DeviceMessage::SetupKey { .. } => "setup-key",
     }
 }
-const DEVICE_VARIANTS: usize = 9;
+const DEVICE_VARIANTS: usize = 10;
 
 fn service_variant(m: &ServiceMessage) -> &'static str {
     match m {
@@ -60,12 +61,14 @@ fn service_variant(m: &ServiceMessage) -> &'static str {
         ServiceMessage::Firmware { .. } => "firmware",
         ServiceMessage::Reset { .. } => "reset",
         ServiceMessage::Restart { .. } => "restart",
+        ServiceMessage::FirmwareConfirm { .. } => "firmware-confirm",
+        ServiceMessage::FirmwareReject { .. } => "firmware-reject",
         ServiceMessage::SetupCommit { .. } => "setup-commit",
         ServiceMessage::SetupReveal { .. } => "setup-reveal",
         ServiceMessage::Credential { .. } => "credential",
     }
 }
-const SERVICE_VARIANTS: usize = 9;
+const SERVICE_VARIANTS: usize = 11;
 
 #[test]
 fn every_device_example_round_trips_and_every_variant_has_one() {
