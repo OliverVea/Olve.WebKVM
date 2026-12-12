@@ -73,7 +73,10 @@ wkvm device setup <setup>                   # GET /api/device-setups/{id}
 wkvm device confirm <setup> <code>
 wkvm device cancel <setup>
 wkvm device reset <switch>                  # back to setup Wi-Fi; its credential is revoked at once
-wkvm device update <switch>                 # offer the firmware this service ships
+wkvm device update <switch> [--hold]        # offer the firmware this service ships; --hold leaves it on trial
+wkvm device status <switch>                 # GET /api/switches/{id}/device: boot, trial, hashes, heap, latest update
+wkvm device confirm-update <switch>         # keep the image on trial
+wkvm device reject-update <switch>          # drop it: the device restarts into its old image
 ```
 
 - **Default verb.** `switch` is a noun with verbs, but `wkvm switch desk-kvm 2` also works: when the word after it

@@ -14,12 +14,20 @@ namespace Olve.WebKVM.ApiTests;
 /// service: its JSON is hand-written and its half of the setup key exchange is its own. It says hello, then answers
 /// as a device would, in the background: the key exchange (it shows its confirmation code), the credential (it stores
 /// it), a press (pressed, then its new state), a reset (ack), firmware (ack, progress per 16 KiB, verifying,
-/// rebooting). Every message the service sent is kept for the test to read, in order. Its state, log, serial and
-/// health lines go out when the test sends them.
+/// rebooting), a confirm or a reject of its image on trial (ack, then its <c>firmware-status</c>, or it closes the
+/// socket as it restarts). Welcomed on a credential socket, it sends its <c>firmware-status</c>. Every message the
+/// service sent is kept for the test to read, in order. Its state, log, serial and health lines go out when the test
+/// sends them.
 /// </summary>
 public sealed class FakeDevice : IAsyncDisposable
 {
     public const string Firmware = "0.1.0-test";
+
+    /// <summary>The app image hash its <c>firmware-status</c> reports.</summary>
+    public const string AppSha256 = "1111111111111111111111111111111111111111111111111111111111111111";
+
+    /// <summary>The bootloader hash its <c>firmware-status</c> reports.</summary>
+    public const string BootloaderSha256 = "2222222222222222222222222222222222222222222222222222222222222222";
 
     private const string BootId = "a1b2";
     private const int ProgressEvery = 16 * 1024;
@@ -40,11 +48,18 @@ public sealed class FakeDevice : IAsyncDisposable
     private long _imageSize;
     private string? _imageSha256;
 
-    private FakeDevice(WebSocket socket, string firmware)
+    private FakeDevice(WebSocket socket, string firmware, bool onTrial)
     {
         _socket = socket;
         _firmware = firmware;
+        OnTrial = onTrial;
     }
+
+    /// <summary>Whether its image is on trial: until a confirm.</summary>
+    public bool OnTrial { get; private set; }
+
+    /// <summary>Restarts into a checked image without reporting <c>rebooting</c>, as when the link drops just then.</summary>
+    public bool DropsBeforeRebooting { get; set; }
 
     /// <summary>The 6-digit code its setup page shows, once the key exchange is done.</summary>
     public TaskCompletionSource<string> CodeShown { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -71,9 +86,14 @@ public sealed class FakeDevice : IAsyncDisposable
     public int? CloseStatus => (int?)_socket.CloseStatus;
 
     /// <summary>Connects with <paramref name="authorization"/> and says hello; it then answers in the background.</summary>
-    public static async Task<FakeDevice> ConnectAsync(ApiTarget target, string authorization, CancellationToken cancellationToken, string firmware = Firmware)
+    public static async Task<FakeDevice> ConnectAsync(
+        ApiTarget target,
+        string authorization,
+        CancellationToken cancellationToken,
+        string firmware = Firmware,
+        bool onTrial = false)
     {
-        var device = new FakeDevice(await target.ConnectDeviceAsync(authorization, cancellationToken), firmware);
+        var device = new FakeDevice(await target.ConnectDeviceAsync(authorization, cancellationToken), firmware, onTrial);
         await device.SendAsync(new JsonObject
         {
             ["type"] = "hello",
@@ -83,17 +103,25 @@ public sealed class FakeDevice : IAsyncDisposable
             ["bootId"] = BootId,
             ["resetReason"] = "powerOn",
             ["uptimeSeconds"] = 4,
-            ["ota"] = new JsonObject { ["slot"] = "ota_0", ["pendingVerify"] = false },
+            ["ota"] = new JsonObject { ["slot"] = onTrial ? "ota_1" : "ota_0", ["pendingVerify"] = onTrial },
             ["safeMode"] = false,
         });
         device._loop = Task.Run(device.RunAsync);
         return device;
     }
 
-    /// <summary>A device that stored <paramref name="setUp"/>'s credential, connecting with it again.</summary>
-    public static async Task<FakeDevice> ReconnectAsync(ApiTarget target, FakeDevice setUp, CancellationToken cancellationToken)
+    /// <summary>
+    /// A device that stored <paramref name="setUp"/>'s credential, connecting with it again: on its firmware, or after
+    /// a restart on <paramref name="firmware"/>, on trial or not.
+    /// </summary>
+    public static async Task<FakeDevice> ReconnectAsync(
+        ApiTarget target,
+        FakeDevice setUp,
+        CancellationToken cancellationToken,
+        string? firmware = null,
+        bool onTrial = false)
     {
-        var device = await ConnectAsync(target, setUp.CredentialHeader, cancellationToken, setUp._firmware);
+        var device = await ConnectAsync(target, setUp.CredentialHeader, cancellationToken, firmware ?? setUp._firmware, onTrial);
         device.DeviceId = setUp.DeviceId;
         device.Credential = setUp.Credential;
         return device;
@@ -150,6 +178,7 @@ public sealed class FakeDevice : IAsyncDisposable
             ["type"] = "health",
             ["rssi"] = -58,
             ["freeHeapBytes"] = 151552,
+            ["minFreeHeapBytes"] = 98304,
             ["chipTemperatureCelsius"] = 41.5,
             ["uptimeSeconds"] = 3600,
         });
@@ -233,6 +262,28 @@ public sealed class FakeDevice : IAsyncDisposable
         var id = (uint)message["id"]!;
         switch ((string?)message["type"])
         {
+            case "welcome" when !(bool)message["setup"]!:
+                await SendFirmwareStatusAsync();
+                break;
+            case "firmware-confirm":
+                var confirmed = OnTrial;
+                OnTrial = false;
+                await TrialAnswerAsync(id, confirmed);
+                if (confirmed)
+                {
+                    await SendFirmwareStatusAsync();
+                }
+
+                break;
+            case "firmware-reject":
+                await TrialAnswerAsync(id, OnTrial);
+                if (OnTrial)
+                {
+                    // It restarts into its old image.
+                    await _socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "restarting", CancellationToken.None);
+                }
+
+                break;
             case "setup-commit":
                 _commitment = Base64Url.DecodeFromChars((string)message["commitment"]!);
                 await SendAsync(new JsonObject
@@ -290,6 +341,13 @@ public sealed class FakeDevice : IAsyncDisposable
             await ProgressAsync("verifying");
             var image = _image.ToArray();
             var matches = Convert.ToHexStringLower(SHA256.HashData(image)) == _imageSha256;
+            if (matches && DropsBeforeRebooting)
+            {
+                FirmwareReceived.TrySetResult(image);
+                await _socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "restarting", CancellationToken.None);
+                return;
+            }
+
             await ProgressAsync(matches ? "rebooting" : "failed");
             if (matches)
             {
@@ -301,6 +359,21 @@ public sealed class FakeDevice : IAsyncDisposable
             }
         }
     }
+
+    private Task SendFirmwareStatusAsync() =>
+        SendAsync(new JsonObject
+        {
+            ["type"] = "firmware-status",
+            ["appSha256"] = AppSha256,
+            ["bootloaderSha256"] = BootloaderSha256,
+            ["pendingVerify"] = OnTrial,
+            ["trialSecondsLeft"] = OnTrial ? 596 : null,
+        });
+
+    private Task TrialAnswerAsync(uint replyTo, bool ok) =>
+        SendAsync(ok
+            ? new JsonObject { ["type"] = "ack", ["replyTo"] = replyTo, ["ok"] = true }
+            : new JsonObject { ["type"] = "ack", ["replyTo"] = replyTo, ["ok"] = false, ["reason"] = "the image is not on trial" });
 
     private Task ProgressAsync(string phase) =>
         SendAsync(new JsonObject

@@ -184,7 +184,10 @@ Nothing generated is committed. There is no C# client: the API tests talk raw HT
 | GET | `/api/switches/{id}` | Yes | One switch |
 | POST | `/api/switches/{id}/requests` | Yes | Ask for an input (`{ "input": n }`): 202 with `Location`, or 400/404/503 |
 | POST | `/api/switches/{id}/device/reset` | Yes | Reset a device switch's device to setup: 202, or 404/409 |
-| POST | `/api/switches/{id}/device/update` | Yes | Offer it the shipped firmware: 202, or 404/409/503 |
+| POST | `/api/switches/{id}/device/update` | Yes | Offer it the shipped firmware, confirmed once back unless `?hold=true`: 202, or 404/409/503 |
+| POST | `/api/switches/{id}/device/confirm` | Yes | Keep the image on trial: 202, or 404/409/503 |
+| POST | `/api/switches/{id}/device/reject` | Yes | Drop the image on trial; the device restarts into its old one: 202, or 404/409/503 |
+| GET | `/api/switches/{id}/device` | Yes | The device's latest boot (trial, hashes, heap) and latest update, from memory: 200, or 404/409 |
 | POST | `/api/device-setups` | Yes | Start setting up a device: 201 with its setup code and link host, or 400/404/409 |
 | GET | `/api/device-setups/{id}` | Yes | A setup, never its code |
 | POST | `/api/device-setups/{id}/confirm` | Yes | The code the device shows (`{ "code": "123456" }`): 200 `ready`, or 400/404/409 |
@@ -248,6 +251,7 @@ Where each test runs in the pipeline (Deploy), and how long it took in `pl dev r
 |---|---|---|---|---|
 | 2 | `test` | `tools/check.sh --full`: the contract, formatting, lint, the build, the unit tests, the API tests in process, the frontend's tests | 45 s | |
 | 2 | `image-test` | `tools/api-image.sh --native`: the API tests against the AOT binary, on the InMemory driver (presses, fake devices) and the ESPHome driver (fake XIAOs), then the `wkvm` scenarios against the InMemory app | 1.5 min | |
+| 2 | `firmware-build` | `tools/firmware-build.sh`: the firmware image and its `-next` twin, or both from the registry when their version was built before | 70 s warm on the build machine; cold in a pod, longer | |
 | 2 | `firmware-test` | `tools/firmware-test.sh`: the firmware's host tests | 45 s | `firmware/` in the tree, else skipped |
 | 4 | `beta-test` | The API tests against beta's in-cluster Service (fake devices, no presses), the `wkvm` scenarios with wkvm installed from beta (no presses), beta's Dex discovery, the SPA | 30 s | `BETA_TOKEN` |
 | 6 | `prod-test` | Read-only smoke test of prod, including the `wkvm` download and install scripts | 2 s | |
@@ -350,12 +354,22 @@ Look at them before pushing a UI change. The pipeline doesn't shoot them, since 
 `cargo fmt --check` and `cargo test --locked` in `firmware/protocol` (the contract's Rust types against its golden
 examples, and the logic that doesn't need the chip) on the nightly that `firmware/rust-toolchain.toml` pins, which
 rustup installs on first use. It needs bun and rustup. A tree without `firmware/` has nothing to test, and the
-pipeline's `firmware-test` is then skipped. The pipeline doesn't build the firmware image (`firmware/xiao`): that
-needs ESP-IDF (`firmware/README.md`, "Toolchain") in a build image of its own.
+pipeline's `firmware-test` is then skipped.
 
-**Known gap: the deployed image ships no firmware.** The Dockerfile copies nothing into `Devices:FirmwareDirectory`,
-so a deployment offers no update (`updateAvailable` stays empty and `…/device/update` has nothing to send).
-Devices are flashed by hand until the pipeline builds the image (docs/design/device-link.md, "Firmware image").
+**The deployed image ships the firmware.** `firmware-build` runs `tools/firmware-build.sh` on Espressif's ESP-IDF
+v5.5.6 image (pinned by digest in `.pipelines/lib/toolchain.ts`) and puts the image and its `-next` twin into
+`firmware/dist/` of the tree; the Dockerfile copies that folder to `Devices:FirmwareDirectory`. Beta and prod run
+the same app image, so they offer the same bytes.
+
+- **The firmware's version** is `tools/firmware-version.sh`: the xiao crate's version plus a hash of the firmware's
+  inputs and the builder image (`0.1.0+3f9c2a71b0de`). A WebKVM-only change keeps the version, so no device is
+  offered an update; any change to the firmware or the device contract gives a new one. The device refuses only
+  the version it runs, so an older image (a pinned last-good one) can still be installed.
+- **Built once per version:** `firmware-build` keeps each version in the registry next to the app image
+  (`<image.repository>-firmware:<version>`, an OCI artifact) and takes it from there when a later run has the same
+  inputs.
+- **The `-next` twin** is the same build with the version `<version>-next`: a second, different image to install on
+  top of the first, for the beta device's second update.
 
 ## Deploy
 
@@ -363,11 +377,12 @@ Devices are flashed by hand until the pipeline builds the image (docs/design/dev
 Load the `ovea-olve-pipelines` skill before changing `.pipelines/` or running `pl`, and check a change
 with `pl dev describe`.
 
-1. `source` (the pushed commit), then `build` (kaniko, base images through the homelab pull-through
-   caches) ∥ `test` (`tools/check.sh --full`) ∥ `image-test` (`tools/api-image.sh --native`: the API suite
-   against the AOT binary, with presses, fake devices and the ESPHome driver against fake XIAOs; the chiseled image
-   itself first runs on beta; then the `wkvm` scenarios against the InMemory app) ∥ `firmware-test`
-   (`tools/firmware-test.sh`).
+1. `source` (the pushed commit), then `firmware-build` (the firmware image, Firmware above) ∥ `test`
+   (`tools/check.sh --full`) ∥ `image-test` (`tools/api-image.sh --native`: the API suite against the AOT binary,
+   with presses, fake devices and the ESPHome driver against fake XIAOs; the chiseled image itself first runs on
+   beta; then the `wkvm` scenarios against the InMemory app) ∥ `firmware-test` (`tools/firmware-test.sh`); then
+   `build` (kaniko, base images through the homelab pull-through caches) from `firmware-build`'s tree, so the
+   image ships the firmware.
 2. `deploy-beta` (Helm, `apps-beta`) → `beta-test`: the whole API test suite
    against beta's in-cluster Service with beta's machine token (`BETA_TOKEN`) and fake devices on its device
    link (`API_FAKE_DEVICES=1`, never `API_MAY_PRESS`), that beta's Dex answers discovery with the issuer the SPA
@@ -377,8 +392,8 @@ with `pl dev describe`.
    the SPA, the `wkvm` install scripts and download, and an anonymous read and write of the switch API and an
    anonymous `/device/link` answering 401).
 
-A pull request gets `ci` (`.pipelines/ci.ts`): `source`, then `test` ∥ `image-test` ∥ `firmware-test`, deploying
-nothing; its result is the pull request's `olve/ci` status.
+A pull request gets `ci` (`.pipelines/ci.ts`): `source`, then `firmware-build` ∥ `test` ∥ `image-test` ∥
+`firmware-test`, deploying nothing; its result is the pull request's `olve/ci` status.
 
 Any failure stops the run before prod; `deployTo=beta` stops after beta. Secrets are by name only
 (`GITHUB_TOKEN`, `SSH_PRIVATE_KEY`, `BETA_TOKEN`, `DEX_GITHUB_SECRET_BETA`, `DEX_GITHUB_SECRET_PROD`,

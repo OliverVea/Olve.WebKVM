@@ -35,6 +35,24 @@ public sealed record DeviceSetupBody(
 
 public sealed record SwitchRemovedBody(Guid Id, string Key);
 
+/// <summary><c>GET /api/switches/{id}/device</c>.</summary>
+public sealed record DeviceStatusBody(bool Connected, string Firmware, DeviceBootBody? Boot, DeviceUpdateBody? Update);
+
+public sealed record DeviceBootBody(
+    string BootId,
+    string ResetReason,
+    DateTimeOffset ConnectedAt,
+    string Slot,
+    bool OnTrial,
+    DateTimeOffset? TrialEndsAt,
+    bool SafeMode,
+    string? AppSha256,
+    string? BootloaderSha256,
+    uint? FreeHeapBytes,
+    uint? MinFreeHeapBytes);
+
+public sealed record DeviceUpdateBody(string Version, bool Hold, string Phase, string? Reason, DateTimeOffset StartedAt, DateTimeOffset ChangedAt);
+
 public sealed record SwitchRequestReceiptBody(Guid RequestId);
 
 public sealed record SwitchRequestBody(Guid RequestId, Guid SwitchId, int Input, string Status);

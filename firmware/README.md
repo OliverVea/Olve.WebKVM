@@ -39,7 +39,7 @@ They are two crates, not a workspace, so each keeps its own target.
 | `JP1` | `hw.rs`, `protocol/src/jp1.rs` | `GPIO1` → GPIO7, `GPIO2` → GPIO10, `SW` → GPIO20: inputs without pulls, sampled every 10 ms. The decoder is the ESPHome lambda, plus an early input: a switch shows about 80 ms into the 1.0 s strobe, where ESPHome waits for its end (about 1.4 s on kvm-poc). A switch to input 1 needs the serial log's `Routing Change` to agree, since `00` is also the KVM going off. Sends `state` on adoption and on each change. |
 | Serial log | `hw.rs`, `protocol/src/serial.rs` | UART1 RX on GPIO8 at 115200 with a 4 KB buffer. Lines are cut as ESPHome cut them and numbered per boot. Batches of up to 20 lines go every 250 ms. Up to 200 lines not yet sent, and 16 KiB in all, carry lines across a disconnect: enough for the KVM's boot burst of EDID dumps. The last 50, sent or not, serve `replay-serial`. |
 | Logs, health | `logger.rs`, `link.rs` | The firmware's log goes to the USB console and to a RAM ring of up to 100 lines and 6 KiB, each line cut at 240 bytes. The ring sends up to 20 lines a second as `log`, including lines from while the link was down. `health` (signal, heap, chip temperature, uptime) goes every 60 s. |
-| OTA | `ota.rs`, `protocol/src/ota.rs` | `firmware` is checked against the running version, the slot size, a press in progress and a running update. Binary frames are written in the WebSocket task, so a slow flash write holds back the socket, not RAM. Progress goes every 16 KiB. The SHA-256 is checked, then ESP-IDF's image checks, then the device sets the boot slot, reports `rebooting` and restarts. The new image boots on trial and is marked valid at `welcome`. If it doesn't get there within 10 minutes (30 while unprovisioned), it rolls back. |
+| OTA | `ota.rs`, `protocol/src/ota.rs` | `firmware` is checked against the running version, the slot size, a press in progress and a running update. Binary frames are written in the WebSocket task, so a slow flash write holds back the socket, not RAM. Progress goes every 16 KiB. The SHA-256 is checked, then ESP-IDF's image checks, then the device sets the boot slot, reports `rebooting` and restarts. The new image boots on trial and is marked valid on `firmware-confirm`; `firmware-reject`, a restart, or 10 minutes without a confirm (30 while unprovisioned) roll it back. A device on trial refuses offers. `firmware-status` reports the SHA-256 of the running app and of the bootloader, read from flash over each image's own length (`protocol/src/image.rs`), and the trial's seconds left. |
 | Safe mode | `main.rs`, `protocol/src/boot.rs` | Three crashes in a row (panic or watchdog, each within 60 s of start-up) start safe mode. Only Wi-Fi, the link, logs, health and firmware updates run. The switch's pins stay high-Z, and presses and replay are refused. A clean minute clears the count. |
 | Watchdogs | `sdkconfig.defaults`, `sys.rs` | The task watchdog (10 s, panicking) watches the main loop, the link and the press task. The interrupt watchdog is on. Wi-Fi down for 15 minutes on a set-up device restarts it. |
 | Reset to setup | `main.rs`, `link.rs`, `console.rs` | Triggered by `reset` from WebKVM, five short power-ups in a row, BOOT held 10 s, or `reset-setup` on the console. It wipes the Wi-Fi, link host, device id and credential (credential first), then restarts. |
@@ -71,8 +71,9 @@ The `xiao` build needs Linux or macOS. These are the user-local steps used on th
      python3 -m venv --without-pip xiao/.embuild/espressif/python_env/idf5.5_py3.12_env
      curl -sS https://bootstrap.pypa.io/get-pip.py | xiao/.embuild/espressif/python_env/idf5.5_py3.12_env/bin/python
      ```
-3. **The pipeline** is meant to build with Espressif's `espressif/idf-rust` image, pinned by tag. It isn't set up
-   yet.
+3. **The pipeline** builds on Espressif's `espressif/idf` v5.5.6 image, pinned by digest, which brings ESP-IDF: the
+   build then uses it (`ESP_IDF_TOOLS_INSTALL_DIR=fromenv`) instead of downloading its own (CONTRIBUTING.md,
+   "Firmware").
 
 ## Build and test
 
@@ -89,24 +90,20 @@ cd src/spec && bun install && bun run compile:device
 cd firmware/protocol && cargo test
 ```
 
-**Firmware:**
-- Build it:
+**Firmware:** `tools/firmware-build.sh <out-dir>` builds the release ELF, then makes `firmware.bin` and
+`firmware.json` from it, and the `-next` twin in `next/`, as WebKVM ships them:
 
-  ```sh
-  cd firmware/xiao && cargo build --release
-  ```
+```sh
+tools/firmware-build.sh /tmp/firmware
+```
 
-- The firmware's version is `WEBKVM_VERSION`, or the crate's version when that is unset. The pipeline passes
-  WebKVM's version.
-- Make the app image with ESP-IDF's own `elf2image` flags (the ESPHome builds' flash settings and chip revisions):
-
-  ```sh
-  cd firmware/xiao
-  .embuild/espressif/python_env/idf5.5_py3.12_env/bin/python -m esptool --chip esp32c3 elf2image \
-    --flash_mode dio --flash_freq 80m --flash_size 4MB --elf-sha256-offset 0xb0 \
-    --min-rev 3 --min-rev-full 3 --max-rev-full 199 \
-    -o target/webkvm-xiao.bin target/riscv32imc-esp-espidf/release/webkvm-xiao
-  ```
+- **The version** is `tools/firmware-version.sh`'s (the crate's version plus a hash of the firmware's inputs), or
+  `WEBKVM_VERSION` when set. It isn't compiled in: `tools/firmware-image.py` writes it into the ESP-IDF app header
+  of each image, and the firmware reports the header's version. So one ELF gives images that differ only in their
+  version, and the same inputs give the same bytes (the header has no build date).
+- **The image** is made with ESP-IDF's own `elf2image` flags: the ESPHome builds' flash settings and chip
+  revisions (`tools/firmware-image.py`).
+- **The size is checked:** the script fails when the image is bigger than an app slot.
 
 ### Bench image without TLS
 
@@ -115,7 +112,7 @@ cd firmware/protocol && cargo test
 `BENCH IMAGE` at every boot. Give it a version of its own, so WebKVM shows what it is:
 
 ```sh
-cd firmware/xiao && WEBKVM_BENCH_PLAIN_WS=1 WEBKVM_VERSION=0.1.0-bench-ws cargo build --release
+WEBKVM_BENCH_PLAIN_WS=1 WEBKVM_VERSION=0.1.0-bench-ws tools/firmware-build.sh /tmp/bench
 ```
 
 The bench image also takes `crash` on the console, which panics, so three in a row test safe mode.
@@ -127,7 +124,7 @@ release image, since cargo reuses the build directory.
 
 - **The release image is 1,289,680 bytes,** 70.3% of one 1.75 MiB app slot (`0x1C0000` = 1,835,008 bytes), with
   545,328 bytes to spare. The figure is for 2026-12-08.
-- **The build doesn't check the size,** so check it after a change.
+- **`tools/firmware-build.sh` checks the size** and fails on an image bigger than a slot.
 - **Three things keep the image small:**
   - typify's pattern checks run in `protocol/src/pattern.rs`, not the `regress` engine (about 150 KB).
     `protocol/build.rs` rewrites them, and fails on a pattern that module can't check.

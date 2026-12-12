@@ -33,7 +33,6 @@ use link::Target;
 use store::Store;
 use wifi::Wifi;
 
-const FIRMWARE: &str = env!("WEBKVM_FIRMWARE_VERSION");
 const BOOT_HOLD_MS: u32 = 10_000;
 const TRIAL_MS: u32 = 10 * 60_000;
 const TRIAL_UNPROVISIONED_MS: u32 = 30 * 60_000;
@@ -58,11 +57,23 @@ pub enum Event {
     Ota(u32, webkvm_protocol::ota::Event),
 }
 
+impl Shared {
+    /// While the image is on trial: the seconds until it rolls back unless WebKVM confirms it.
+    pub fn trial_seconds_left(&self) -> Option<u32> {
+        if !self.pending_verify.load(Ordering::Relaxed) {
+            return None;
+        }
+        Some(self.trial_ms.saturating_sub(sys::uptime_ms()) / 1000)
+    }
+}
+
 /// What the threads share.
 pub struct Shared {
     pub info: DeviceInfo,
     pub safe_mode: bool,
     pub pending_verify: AtomicBool,
+    /// The trial's deadline (uptime, ms), set at boot: setup finishing during the trial doesn't shorten it.
+    pub trial_ms: u32,
     pub provisioned: AtomicBool,
     pub store: Store,
     pub wifi: Mutex<Wifi>,
@@ -130,7 +141,7 @@ fn run() -> anyhow::Result<()> {
     }
     let safe_mode = guard.safe_mode();
     let info = DeviceInfo {
-        firmware: FIRMWARE.to_string(),
+        firmware: sys::firmware_version().to_string(),
         boot_id: sys::boot_id(),
         reset_reason: reason,
         ota_slot: running.slot,
@@ -139,8 +150,8 @@ fn run() -> anyhow::Result<()> {
     };
     #[cfg(bench_plain_ws)]
     log::warn!(target: "webkvm", "BENCH IMAGE: the link dials plain ws:// without TLS; never ship it");
-    log::info!(target: "webkvm", "WebKVM firmware {FIRMWARE} on ota_{}{}, reset: {reason:?}, boot {}",
-        running.slot, if running.pending_verify { " (on trial)" } else { "" }, info.boot_id);
+    log::info!(target: "webkvm", "WebKVM firmware {} on ota_{}{}, reset: {reason:?}, boot {}",
+        info.firmware, running.slot, if running.pending_verify { " (on trial)" } else { "" }, info.boot_id);
     if safe_mode {
         log::error!(target: "webkvm", "safe mode: {} crashes in a row; the switch's lines stay off", boot::SAFE_MODE_CRASHES);
     }
@@ -155,6 +166,7 @@ fn run() -> anyhow::Result<()> {
         info,
         safe_mode,
         pending_verify: AtomicBool::new(running.pending_verify),
+        trial_ms: if provisioning.is_some() { TRIAL_MS } else { TRIAL_UNPROVISIONED_MS },
         provisioned: AtomicBool::new(provisioning.is_some()),
         store,
         wifi: Mutex::new(wifi),
@@ -255,11 +267,8 @@ fn watch(shared: Arc<Shared>, mut guard: BootGuard, mut portal: Option<portal::P
         }
 
         let provisioned = shared.provisioned.load(Ordering::Relaxed);
-        if shared.pending_verify.load(Ordering::Relaxed) {
-            let deadline = if provisioned { TRIAL_MS } else { TRIAL_UNPROVISIONED_MS };
-            if now >= deadline {
-                ota::roll_back();
-            }
+        if shared.trial_seconds_left() == Some(0) {
+            ota::roll_back("WebKVM never confirmed this image");
         }
 
         if provisioned && !wifi::is_up() && elapsed(now, wifi::changed_at()) >= WIFI_DOWN_RESTART_MS {

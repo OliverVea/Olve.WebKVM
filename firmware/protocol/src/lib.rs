@@ -17,6 +17,7 @@ pub mod backoff;
 pub mod boot;
 pub mod captive;
 pub mod crypto;
+pub mod image;
 pub mod jp1;
 pub mod link;
 pub mod ota;
