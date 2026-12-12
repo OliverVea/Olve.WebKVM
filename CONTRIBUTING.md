@@ -255,6 +255,7 @@ Where each test runs in the pipeline (Deploy), and how long it took in `pl dev r
 | 2 | `firmware-test` | `tools/firmware-test.sh`: the firmware's host tests | 45 s | `firmware/` in the tree, else skipped |
 | 4 | `beta-test` | The API tests against beta's in-cluster Service (fake devices, no presses), the `wkvm` scenarios with wkvm installed from beta (no presses), beta's Dex discovery, the SPA | 30 s | `BETA_TOKEN` |
 | 5 | `firmware-emu` | `tools/firmware-emu.py`: the release firmware on esp-emu against beta, updated from its `-next` twin, with resets mid-download, after the boot slot is set, during the trial and after the confirm, otadata read back after each | 2–3 min | `BETA_TOKEN`; skipped while `firmwareEmu.linkHost` is unset |
+| 5 | `beta-device` | Beta's real device switch (`deviceUpdates.beta.switch`), over Wi-Fi: updated to the shipped firmware with `hold`, then its version, app and bootloader SHA-256, lowest free heap and reset reason are checked, and the image is confirmed, or rejected (back on the old image) and the step fails | 1–2 min | `BETA_TOKEN`; skipped while `deviceUpdates.beta` is unset |
 | 6 | `prod-test` | Read-only smoke test of prod, including the `wkvm` download and install scripts | 2 s | |
 
 A pull request's `ci` runs stage 2 without `build`. Where a new test goes:
@@ -391,7 +392,8 @@ with `pl dev describe`.
    link (`API_FAKE_DEVICES=1`, never `API_MAY_PRESS`), that beta's Dex answers discovery with the issuer the SPA
    is given, and the SPA; then `tools/cli-scenarios.sh` installs `wkvm` from beta and runs its scenarios with
    `BETA_TOKEN` (never `WKVM_SCENARIO_MAY_PRESS`). Then `firmware-emu` (`tools/firmware-emu.py`, Firmware above;
-   skipped while the config's `firmwareEmu.linkHost` is unset).
+   skipped while the config's `firmwareEmu.linkHost` is unset) ∥ `beta-device` (`.pipelines/devices.ts`: beta's
+   real device updated, held, checked, then confirmed or rejected; skipped while `deviceUpdates.beta` is unset).
 3. `deploy-prod` (`apps`) → `prod-test`: read-only smoke test (`/health`, `/api/auth-config`,
    the SPA, the `wkvm` install scripts and download, and an anonymous read and write of the switch API and an
    anonymous `/device/link` answering 401).

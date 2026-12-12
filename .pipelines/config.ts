@@ -131,6 +131,34 @@ export const FIRMWARE_EMU = config(
     .default(null),
 );
 
+const Sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
+
+export const DEVICE_UPDATES = config(
+  'deviceUpdates',
+  'The real devices the pipeline updates over Wi-Fi: beta-device updates `beta.switch` on beta. Unset = skipped.',
+  z
+    .object({
+      beta: z
+        .object({
+          switch: z.string().describe("The beta device switch's key on beta."),
+          bootloaders: z
+            .array(Sha256Hex)
+            .default([])
+            .describe('Bootloader SHA-256s it may run; empty = reported, not checked.'),
+          minFreeHeapBytes: z
+            .number()
+            .int()
+            .default(32768)
+            .describe(
+              'The lowest free heap since boot it may report on trial (the firmware warns under 16 KB).',
+            ),
+        })
+        .nullable()
+        .default(null),
+    })
+    .default({ beta: null }),
+);
+
 export const AUTH = config('auth', 'How users sign in to the deployed service.', Auth);
 
 const stageOverrides = {
