@@ -49,6 +49,7 @@ tools/check.sh [--full|--fix|--changed]                 # What the pipeline chec
 tools/api-image.sh [--native]                           # API tests against the Docker image, or the AOT binary (the AOT check)
 tools/screenshots.sh [--docker]                         # The SPA's screenshots, every layout and theme → artifacts/screenshots/
 tools/firmware-test.sh                                  # The firmware's host tests (firmware/protocol)
+tools/firmware-build.sh <out-dir>                       # The firmware image and its -next twin (needs ESP-IDF)
 cd src/cli && bun run src/main.ts <command>             # wkvm from source; bun test for its unit tests
 tools/cli-scenarios.sh <url>                            # wkvm's scenarios, installed from <url> (WKVM_TOKEN)
 ```
@@ -58,7 +59,8 @@ against the upstream branch, blocking the push on a failure.
 
 ## Deploy
 
-`.pipelines/pipeline.ts` on Olve.Pipelines (pipeline "Olve.WebKVM"): every push to `main` builds,
+`.pipelines/pipeline.ts` on Olve.Pipelines (pipeline "Olve.WebKVM"): every push to `main` builds the firmware and
+the image that ships it,
 runs `tools/check.sh --full`, the API tests against the AOT binary and the firmware's host tests, deploys beta, runs the API
 tests there, then deploys prod and smoke-tests it read-only. A UI change: look at its screenshots before pushing
 (CONTRIBUTING.md "Screenshots"). A pull request gets the same checks (`ci`), deploying nothing. The chart is ClusterIP-only; routes are registered in `Olve.Homelab`. Load the
