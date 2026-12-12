@@ -13,6 +13,7 @@ import {
   TARGET,
 } from './config';
 import * as M from './models';
+import { betaDevice } from './devices';
 import { firmwareBuild, firmwareEmu } from './firmware';
 import { betaTest, firmwareTest, imageTest, prodTest, source, test } from './steps';
 
@@ -102,10 +103,17 @@ let app = pipeline({
       firmware: from['firmware-build'],
     }),
   ])
-  .stage([
-    firmwareEmu,
-    (from) => ({ firmware: from['firmware-build'], release: from['deploy-beta'] }),
-  ])
+  // The emulated device and beta's real one, both against beta and the firmware this run ships.
+  .stage(
+    [
+      firmwareEmu,
+      (from) => ({ firmware: from['firmware-build'], release: from['deploy-beta'] }),
+    ],
+    [
+      betaDevice,
+      (from) => ({ firmware: from['firmware-build'], release: from['deploy-beta'] }),
+    ],
+  )
   .when({ deployTo: 'prod' }, (p) =>
     p
       .select(TARGET.prod, {
