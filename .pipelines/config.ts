@@ -181,7 +181,7 @@ export const PROD_DEVICES = config(
     .object({
       units: z
         .array(z.string())
-        .min(1)
+        // At least one, checked in the refine below: the service doesn't support minItems in a config schema.
         .describe(
           'Device switch keys, in order: the first is the canary; a failure stops the rest.',
         ),
@@ -194,6 +194,7 @@ export const PROD_DEVICES = config(
         ),
       minFreeHeapBytes: z.number().int().default(32768),
     })
+    .refine((p) => p.units.length > 0, { message: 'units needs at least one switch' })
     .refine((p) => p.units[0] !== p.usbSwitch, {
       message: 'the USB switch is never the canary',
     })
