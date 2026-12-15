@@ -32,6 +32,10 @@ CONFIG_MBEDTLS_TLS_CLIENT_ONLY=y
 CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
 CONFIG_MBEDTLS_DYNAMIC_FREE_CONFIG_DATA=y
 CONFIG_MBEDTLS_DYNAMIC_FREE_CA_CERT=y
+# No renegotiation: with it on, every write reads the receive counter (ssl_check_ctr_renegotiate), which a read
+# running at the same time can have freed. The link has no use for it. Reads and writes also share one lock
+# (src/tls_lock.rs).
+CONFIG_MBEDTLS_SSL_RENEGOTIATION=n
 
 # Watchdogs: the task watchdog at 10 s, panicking; the interrupt watchdog.
 CONFIG_ESP_TASK_WDT_EN=y

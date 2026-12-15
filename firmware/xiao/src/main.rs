@@ -26,6 +26,7 @@ mod ota;
 mod portal;
 mod store;
 mod sys;
+mod tls_lock;
 mod wifi;
 mod ws;
 
@@ -108,6 +109,7 @@ fn main() {
     esp_idf_svc::sys::link_patches();
     logger::init();
     sys::watch_heap();
+    tls_lock::init();
     if let Err(e) = run() {
         log::error!(target: "webkvm", "start-up failed: {e:#}");
         sys::sleep_ms(5_000);

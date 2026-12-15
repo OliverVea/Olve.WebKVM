@@ -1,6 +1,11 @@
 fn main() {
     embuild::espidf::sysenv::output();
 
+    // One lock around every TLS read and write (src/tls_lock.rs): esp-tls's calls into mbedTLS go through it.
+    for f in ["esp_mbedtls_read", "esp_mbedtls_write", "esp_mbedtls_get_bytes_avail"] {
+        println!("cargo:rustc-link-arg=-Wl,--wrap={f}");
+    }
+
     // The firmware's version is not compiled in: tools/firmware-image.py writes it into each image's app header.
 
     // BENCH ONLY: WEBKVM_BENCH_PLAIN_WS=1 builds an image whose link dials plain ws:// without TLS, for a local
