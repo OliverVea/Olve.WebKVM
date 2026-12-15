@@ -113,7 +113,11 @@ emulated flash's NVS (the emulator can't join the setup network, which is WPA3-o
 WebKVM update it to the one it ships. Resets stand in for power cuts: mid-download, after the boot slot is set,
 during the trial and right after the confirm. After each it reads otadata back (`read-region`), checks the device
 came back on the right image, and that it takes the next update. A held update's case checks the app and bootloader
-hashes the device reports against the files. In the pipeline, `firmware-emu` runs the release image against beta.
+hashes the device reports against the files. The `downloads` case runs 25 whole transfers in a row (`--downloads`),
+each held and rejected back, and times each: reads and writes on the TLS link overlap all through a transfer, and a
+race between them panicked about one transfer in five on 0.1.0+6cc5015cf1ec. A panic on the console (`Guru
+Meditation`) fails the run at once, with its register dump; the downloads case counts its panics and goes on, then
+fails if there was any. In the pipeline, `firmware-emu` runs the release image against beta.
 Locally, with a WebKVM on the bench image (below) and `Auth:Disable=true` on a free port (not 5000–5299 on the build
 machine, which the pipelines' test slots use):
 
