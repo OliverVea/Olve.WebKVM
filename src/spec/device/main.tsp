@@ -218,7 +218,7 @@ enum FirmwarePhase {
   failed,
 }
 
-/** Progress of a `firmware` offer, at least every 64 KiB received. */
+/** Progress of a `firmware` offer, at least every 16 KiB received. */
 model FirmwareProgress {
   type: "firmware-progress";
   id: MessageId;
