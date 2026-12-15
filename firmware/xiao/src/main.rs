@@ -182,6 +182,10 @@ fn run() -> anyhow::Result<()> {
         lines: Mutex::new(lines),
     });
 
+    if let Some(left) = shared.trial_seconds_left() {
+        log::warn!(target: "webkvm", "on trial: WebKVM has {left} s to confirm this image, or it rolls back");
+    }
+
     let (tx, rx) = mpsc::channel::<Event>();
     let presses = if safe_mode {
         None
