@@ -159,6 +159,48 @@ export const DEVICE_UPDATES = config(
     .default({ beta: null }),
 );
 
+export const PROD_DEVICE_TOKEN = secret(
+  'PROD_DEVICE_TOKEN',
+  "Machine token of prod (its Auth:Tokens:device-rollout): prod-devices updates prod's devices with it.",
+);
+
+export const DEVICE_ROLLOUT = config(
+  'deviceRollout',
+  "prod-devices' machine token on prod: `token: { secret: PROD_DEVICE_TOKEN }`; deploy-prod sets the hash (Auth:Tokens:device-rollout). Set apart from prodDevices, so the token can be on prod while no device is updated.",
+  z
+    .object({ token: secretRef(PROD_DEVICE_TOKEN) })
+    // null, not undefined, when unset: an undefined entry isn't delivered to the deploy step.
+    .nullable()
+    .default(null),
+);
+
+export const PROD_DEVICES = config(
+  'prodDevices',
+  "prod-devices: prod's device switches it updates over Wi-Fi, in order (it signs in with deviceRollout's token). Unset = skipped.",
+  z
+    .object({
+      units: z
+        .array(z.string())
+        .min(1)
+        .describe(
+          'Device switch keys, in order: the first is the canary; a failure stops the rest.',
+        ),
+      usbSwitch: z.string().describe("The USB switch's key: it is never the canary."),
+      bootloaders: z
+        .record(z.string(), z.array(Sha256Hex))
+        .default({})
+        .describe(
+          "Each unit's allowed bootloader SHA-256s; a unit without an entry is reported, not checked.",
+        ),
+      minFreeHeapBytes: z.number().int().default(32768),
+    })
+    .refine((p) => p.units[0] !== p.usbSwitch, {
+      message: 'the USB switch is never the canary',
+    })
+    .nullable()
+    .default(null),
+);
+
 export const AUTH = config('auth', 'How users sign in to the deployed service.', Auth);
 
 const stageOverrides = {

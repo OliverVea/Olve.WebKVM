@@ -7,13 +7,15 @@ import {
   DEX_BETA,
   DEX_GITHUB_SECRET_BETA,
   DEX_GITHUB_SECRET_PROD,
+  DEVICE_ROLLOUT,
   DEX_PROD,
   IMAGE,
+  PROD_DEVICE_TOKEN,
   SSH_PRIVATE_KEY,
   TARGET,
 } from './config';
 import * as M from './models';
-import { betaDevice } from './devices';
+import { betaDevice, prodDevices } from './devices';
 import { firmwareBuild, firmwareEmu } from './firmware';
 import { betaTest, firmwareTest, imageTest, prodTest, source, test } from './steps';
 
@@ -45,6 +47,18 @@ const deployBeta = (target: { auth: ConfigRef }) => {
       { machineTokens: { 'beta-test': BETA_TEST.token } },
     ],
     secrets: [...base.secrets, BETA_TOKEN],
+  } as const;
+};
+// Prod also gets prod-devices' machine token (deviceRollout.token), when set.
+const deployProd = (target: { auth: ConfigRef }) => {
+  const base = deploy('prod', target);
+  return {
+    ...base,
+    inlineValues: [
+      ...base.inlineValues,
+      { machineTokens: { 'device-rollout': DEVICE_ROLLOUT.token } },
+    ],
+    secrets: [...base.secrets, PROD_DEVICE_TOKEN],
   } as const;
 };
 const describeDeploy = (stage: string) =>
@@ -118,7 +132,7 @@ let app = pipeline({
         ssh: (q, prod) =>
           q.stage([
             steps.helmDeployOverSsh({
-              ...deploy('prod', prod),
+              ...deployProd(prod),
               name: 'deploy-prod',
               description: describeDeploy('prod'),
               target: prod,
@@ -129,7 +143,7 @@ let app = pipeline({
         inCluster: (q, prod) =>
           q.stage([
             steps.helmDeployInCluster({
-              ...deploy('prod', prod),
+              ...deployProd(prod),
               name: 'deploy-prod',
               description: describeDeploy('prod'),
               target: prod,
@@ -137,7 +151,11 @@ let app = pipeline({
             (from) => ({ source: from.source, image: from.build }),
           ]),
       })
-      .stage([prodTest, (from) => ({ release: from['deploy-prod'] })]),
+      .stage([prodTest, (from) => ({ release: from['deploy-prod'] })])
+      .stage([
+        prodDevices,
+        (from) => ({ firmware: from['firmware-build'], release: from['deploy-prod'] }),
+      ]),
   );
 
 export { ci } from './ci';

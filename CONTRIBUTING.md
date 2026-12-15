@@ -257,6 +257,7 @@ Where each test runs in the pipeline (Deploy), and how long it took in `pl dev r
 | 5 | `firmware-emu` | `tools/firmware-emu.py`: the release firmware on esp-emu against beta, updated from its `-next` twin, with resets mid-download, after the boot slot is set, during the trial and after the confirm, otadata read back after each; 25 transfers in a row, each timed; any panic on the console fails it | 9 min | `BETA_TOKEN`, `firmwareEmu.linkHost` (unset: the step fails, and with it the run) |
 | 6 | `beta-device` | Beta's real device switch (`deviceUpdates.beta.switch`), over Wi-Fi: updated to the shipped firmware with `hold`, then its version, app and bootloader SHA-256, lowest free heap and reset reason are checked, and the image is confirmed, or rejected (back on the old image) and the step fails | 1–2 min | `BETA_TOKEN`; skipped while `deviceUpdates.beta` is unset |
 | 7 | `prod-test` | Read-only smoke test of prod, including the `wkvm` download and install scripts | 2 s | |
+| 8 | `prod-devices` | Prod's device switches (`prodDevices.units`) in order, the first the canary and never the USB switch: each updated with `hold`, checked as in `beta-device` plus the input across the restart and `JP1` against the serial log's last `Routing Change` (no presses), then confirmed; the first failure is rejected and stops the rest | 1–2 min a unit | `PROD_DEVICE_TOKEN` through `deviceRollout.token` (deploy-prod hashes it into prod as the `device-rollout` machine token, also while `prodDevices` is unset); skipped while `prodDevices` is unset |
 
 A pull request's `ci` runs stage 2 without `build`. Where a new test goes:
 
@@ -397,7 +398,8 @@ with `pl dev describe`.
    `deviceUpdates.beta` is unset).
 3. `deploy-prod` (`apps`) → `prod-test`: read-only smoke test (`/health`, `/api/auth-config`,
    the SPA, the `wkvm` install scripts and download, and an anonymous read and write of the switch API and an
-   anonymous `/device/link` answering 401).
+   anonymous `/device/link` answering 401). Then `prod-devices` (`.pipelines/devices.ts`; skipped while
+   `prodDevices` is unset): every update there restarts a switch's XIAO.
 
 A pull request gets `ci` (`.pipelines/ci.ts`): `source`, then `firmware-build` ∥ `test` ∥ `image-test` ∥
 `firmware-test`, deploying nothing; its result is the pull request's `olve/ci` status.
