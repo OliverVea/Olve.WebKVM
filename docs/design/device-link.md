@@ -299,7 +299,7 @@ part of `openapi.json` (checked: the draft's OpenAPI document has no device type
 | `serial` | Lines of the switch's serial log, numbered per boot, batched every 250 ms or 20 lines; `replay` for the last 50 | — |
 | `log` | The firmware's own log lines (info and up), including those from while it was disconnected (a RAM ring of up to 100 lines and 6 KiB): every second, and at once after a `kvm` line (an input change or a press) | — |
 | `health` | Every 60 s: RSSI, free heap, the lowest free heap since boot, chip temperature, uptime | — |
-| `firmware-progress` | During an update, at least every 64 KiB: receiving, verifying, rebooting, failed | — |
+| `firmware-progress` | During an update, at least every 16 KiB: receiving, verifying, rebooting, failed | — |
 | `firmware-status` | After `welcome` on a set-up socket, and after a confirm: the SHA-256 of the running app image and of the bootloader (each over its image's own length), `pendingVerify` and the trial's seconds left | — |
 | `setup-key` | Setup only: the device's half of the key exchange | `setup-reveal` |
 
@@ -321,8 +321,10 @@ part of `openapi.json` (checked: the draft's OpenAPI document has no device type
    version, size and SHA-256 of the image it ships.
 2. The device answers `ack`. It refuses with `ok: false` while a press is in progress, when the image is too big
    for a slot, when it already runs that version, or while its own image is on trial.
-3. WebKVM sends binary frames in order, keeping at most 64 KiB unacknowledged (`firmware-progress.receivedBytes`
-   acknowledges). This bounds the device's buffers.
+3. WebKVM sends binary frames in order, keeping at most 16 KiB unacknowledged (`firmware-progress.receivedBytes`
+   acknowledges). This bounds the device's buffers. The window is the device's progress interval, so the device
+   sends each `firmware-progress` while no frame is in flight: firmware up to 0.1.0+6cc5015cf1ec panics when it
+   writes during a TLS read (about one transfer in five with a 64 KiB window), and this window gets it updated.
 4. The device writes to its other app slot (`EspOta`). It then checks the size, the SHA-256 and ESP-IDF's own
    image checks, sets the boot slot, reports `rebooting` and restarts.
 5. The new image boots on trial (`pendingVerify`). It marks itself valid (`esp_ota_mark_app_valid_cancel_rollback`)

@@ -157,7 +157,7 @@ exception in `docs/STANDARDS.md`) carrying the device contract's messages (`src/
 `Kvm:Driver` names, device switches to `DeviceKvmDriver`, so presses, state, availability and log lines go
 through the same request queue, monitor and event stream. `DeviceHub` keeps one socket per device (a newer one
 closes the older with 4004), presses (`press`, answered by `pressed`), tells a revoked device to reset, and sends
-firmware in 64 KiB windows. `DeviceSetups` runs setup (`/api/device-setups`): a one-time setup code, the
+firmware in 16 KiB windows. `DeviceSetups` runs setup (`/api/device-setups`): a one-time setup code, the
 committed key exchange, the 6-digit code the device shows (3 attempts), then the credential, sealed to the
 device, after which the switch is created or re-linked. Failed setup codes are limited service-wide to 10 a
 minute (`SetupAttempts`). The device's log, serial and health lines go to the service's log, scoped by switch

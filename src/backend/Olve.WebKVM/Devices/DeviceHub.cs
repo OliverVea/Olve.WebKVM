@@ -33,8 +33,13 @@ public sealed class DeviceHub(
     /// <summary>How long a firmware transfer waits for the device's next <c>firmware-progress</c>.</summary>
     public static readonly TimeSpan ProgressTimeout = TimeSpan.FromSeconds(30);
 
-    /// <summary>The most firmware bytes sent and not yet acknowledged.</summary>
-    public const int FirmwareWindow = 64 * 1024;
+    /// <summary>
+    /// The most firmware bytes sent and not yet acknowledged: the device's progress interval, so the transfer stops and
+    /// waits at each <c>firmware-progress</c>. The device sends that while nothing is inbound: firmware up to
+    /// 0.1.0+6cc5015cf1ec panics when it writes during a TLS read (docs/design/device-link.md, "Firmware updates over
+    /// the link").
+    /// </summary>
+    public const int FirmwareWindow = 16 * 1024;
 
     /// <summary>The image bytes per binary frame, after its 4-byte offset.</summary>
     public const int FirmwareChunk = 4 * 1024;
