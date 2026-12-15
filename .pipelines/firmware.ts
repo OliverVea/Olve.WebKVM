@@ -209,13 +209,13 @@ const EMULATOR = {
  * The release image's OTA and rollback on esp-emu against beta (tools/firmware-emu.py): a device set up with
  * beta's machine token boots the `-next` image, and beta updates it to the image it ships, with resets standing in
  * for power cuts mid-download, after the boot slot is set, during the trial and after the confirm; otadata is read
- * back after each. Skipped while `firmwareEmu.linkHost` is unset.
+ * back after each. Fails while `firmwareEmu.linkHost` is unset: beta-device runs only after this step passed.
  */
 export const firmwareEmu = implement(
   step({
     name: 'firmware-emu',
     description:
-      "Runs the release firmware on esp-emu against beta (tools/firmware-emu.py): an emulated device on the -next image is updated by beta to the shipped one, with resets mid-download, after the boot slot is set, during the trial and after the confirm, otadata read back after each; and a held update's reported app and bootloader hashes. Skipped while firmwareEmu.linkHost is unset.",
+      "Runs the release firmware on esp-emu against beta (tools/firmware-emu.py): an emulated device on the -next image is updated by beta to the shipped one, with resets mid-download, after the boot slot is set, during the trial and after the confirm, otadata read back after each; and a held update's reported app and bootloader hashes. Fails while firmwareEmu.linkHost is unset: beta-device runs only after it passed.",
     image: FIRMWARE_BUILDER_IMAGE,
     input: { firmware: Source, release: HelmRelease },
     secrets: [BETA_TOKEN],
@@ -224,7 +224,11 @@ export const firmwareEmu = implement(
   }),
   async ({ firmware, release }, ctx) => {
     const linkHost = ctx.config.firmwareEmu?.linkHost;
-    if (!linkHost) return ctx.skip('firmwareEmu.linkHost is unset');
+    // A failure, not a skip: a skipped step would let the run on to beta-device and prod with the OTA never emulated.
+    if (!linkHost)
+      throw new Error(
+        'firmwareEmu.linkHost is unset: the emulated OTA must pass before beta-device',
+      );
     const tree = await ctx.files.fetch(firmware.tree);
     const manifest = await ctx.readJson<{ version: string }>(
       `${tree}/firmware/dist/firmware.json`,

@@ -124,7 +124,7 @@ export const BETA_TEST = config(
 
 export const FIRMWARE_EMU = config(
   'firmwareEmu',
-  "firmware-emu's emulated device on beta: the host it dials for beta's device link (wss), reachable from a step pod; unset = the step is skipped.",
+  "firmware-emu's emulated device on beta: the host it dials for beta's device link (wss), reachable from a step pod; unset = the step fails, and with it the run.",
   z
     .object({ linkHost: z.string().describe('e.g. kvm-link-beta.example.com') })
     .nullable()
