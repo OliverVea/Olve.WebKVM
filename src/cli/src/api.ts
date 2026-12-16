@@ -41,10 +41,15 @@ export async function call<T>(promise: Promise<SdkResult<T>>): Promise<T> {
   throw apiError(result.response.status, result.response.statusText, result.error);
 }
 
+/** A 401: the instance did not accept the request's token (or it had none). */
+export class NotAuthenticatedError extends CliError {}
+
 /** The problems of a non-2xx answer: the contract's `Problem[]` messages, else the status. */
 export function apiError(status: number, statusText: string, body: unknown): CliError {
   if (status === 401)
-    return new CliError(`Not authenticated (${status}). Run \`wkvm login\`.`);
+    return new NotAuthenticatedError(
+      `Not authenticated (${status}). Run \`wkvm login\`.`,
+    );
   if (status === 403)
     return new CliError(
       `Forbidden (${status}): this account isn't on the server's allow list.`,

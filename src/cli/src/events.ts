@@ -1,6 +1,7 @@
 import { eventsStream, type KvmEvent } from '@api/index';
 import { CliError, describe } from './errors';
 import type { CommandContext } from './registry';
+import { NotAuthenticatedError } from './api';
 
 /**
  * Reads `GET /api/events` until the server ends the stream or `signal` aborts (then it returns quietly). Each
@@ -34,6 +35,6 @@ export async function readEvents(
   }
   if (signal.aborted || failure === undefined) return;
   if (/\b401\b/.test(describe(failure)))
-    throw new CliError('Not authenticated (401). Run `wkvm login`.');
+    throw new NotAuthenticatedError('Not authenticated (401). Run `wkvm login`.');
   throw new CliError(`The event stream failed: ${describe(failure)}`, true);
 }
