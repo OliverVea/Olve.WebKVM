@@ -57,8 +57,21 @@ class FirmwareCache {
     }
   }
 
-  /** Stores `dist.tar.gz`; a failure is logged, never fatal. */
-  async push(tarGz: Uint8Array) {
+  /** Whether the tag exists (false when the registry can't be read). */
+  async exists(): Promise<boolean> {
+    try {
+      const res = await this.ctx.http.fetch(`${this.base}/manifests/${this.tag}`, {
+        method: 'HEAD',
+        headers: { Accept: OCI_MANIFEST },
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Stores `dist.tar.gz` (or another one-layer artifact); a failure is logged, never fatal. */
+  async push(tarGz: Uint8Array, layerType = LAYER) {
     try {
       const config = new TextEncoder().encode('{}');
       const layer = await this.blob(tarGz);
@@ -68,7 +81,7 @@ class FirmwareCache {
         mediaType: OCI_MANIFEST,
         artifactType: 'application/vnd.olve.webkvm.firmware.v1',
         config: { mediaType: EMPTY_CONFIG, digest: empty, size: config.length },
-        layers: [{ mediaType: LAYER, digest: layer, size: tarGz.length }],
+        layers: [{ mediaType: layerType, digest: layer, size: tarGz.length }],
       });
       const put = await this.ctx.http.fetch(`${this.base}/manifests/${this.tag}`, {
         method: 'PUT',
@@ -206,30 +219,70 @@ const EMULATOR = {
 };
 
 /**
+ * What firmware-emu tests, as one key: the release image and the `-next` image it updates from (app, bootloader and
+ * partition table), the emulator, and the harness that drives it. A pass leaves a marker under this key in the
+ * firmware registry (`<image.repository>-firmware:emu-passed-<key>`), so a run with the same key skips the step:
+ * WebKVM's side of the update is then still exercised by beta-device's virtual XIAO against the new beta server.
+ */
+async function emuKey(tree: string): Promise<string> {
+  const h = createHash('sha256');
+  const dist = `${tree}/firmware/dist`;
+  const files = [
+    `${dist}/firmware.bin`,
+    `${dist}/next/firmware.bin`,
+    `${dist}/bootloader.bin`,
+    `${dist}/partition-table.bin`,
+    `${tree}/tools/firmware-emu.py`,
+    `${tree}/src/deploy/helm/files/virtual-xiao/webkvm_device.py`,
+  ];
+  h.update(`emulator ${EMULATOR.sha256}\n`);
+  for (const f of files) {
+    h.update(`${f.slice(tree.length)} `);
+    h.update(
+      createHash('sha256')
+        .update(await readFile(f))
+        .digest('hex') + '\n',
+    );
+  }
+  return h.digest('hex').slice(0, 32);
+}
+
+/**
  * The release image's OTA and rollback on esp-emu against beta (tools/firmware-emu.py): a device set up with
  * beta's machine token boots the `-next` image, and beta updates it to the image it ships, with resets standing in
  * for power cuts mid-download, after the boot slot is set, during the trial and after the confirm; otadata is read
- * back after each. Fails while `firmwareEmu.linkHost` is unset: beta-device runs only after this step passed.
+ * back after each. Skipped when it passed before on the same images, emulator and harness (`emuKey`). Fails while
+ * `firmwareEmu.linkHost` is unset: beta-device runs only after this step passed or was skipped that way.
  */
 export const firmwareEmu = implement(
   step({
     name: 'firmware-emu',
     description:
-      "Runs the release firmware on esp-emu against beta (tools/firmware-emu.py): an emulated device on the -next image is updated by beta to the shipped one, with resets mid-download, after the boot slot is set, during the trial and after the confirm, otadata read back after each; and a held update's reported app and bootloader hashes. Fails while firmwareEmu.linkHost is unset: beta-device runs only after it passed.",
+      "Runs the release firmware on esp-emu against beta (tools/firmware-emu.py): an emulated device on the -next image is updated by beta to the shipped one, with resets mid-download, after the boot slot is set, during the trial and after the confirm, otadata read back after each; and a held update's reported app and bootloader hashes. Skipped when it passed before on the same release and -next images, esp-emu and harness (a marker in the firmware registry). Fails while firmwareEmu.linkHost is unset: beta-device runs only after it passed.",
     image: FIRMWARE_BUILDER_IMAGE,
     input: { firmware: Source, release: HelmRelease },
     secrets: [BETA_TOKEN],
-    config: [FIRMWARE_EMU],
+    config: [FIRMWARE_EMU, IMAGE],
     timeoutSeconds: 1800,
   }),
   async ({ firmware, release }, ctx) => {
+    const tree = await ctx.files.fetch(firmware.tree);
+    const key = await emuKey(tree);
+    const passed = new FirmwareCache(
+      ctx,
+      ctx.config.image.repository,
+      `emu-passed-${key}`,
+    );
+    if (await passed.exists())
+      return ctx.skip(
+        `passed before on the same release and -next images, esp-emu and harness (emu-passed-${key})`,
+      );
     const linkHost = ctx.config.firmwareEmu?.linkHost;
     // A failure, not a skip: a skipped step would let the run on to beta-device and prod with the OTA never emulated.
     if (!linkHost)
       throw new Error(
         'firmwareEmu.linkHost is unset: the emulated OTA must pass before beta-device',
       );
-    const tree = await ctx.files.fetch(firmware.tree);
     const manifest = await ctx.readJson<{ version: string }>(
       `${tree}/firmware/dist/firmware.json`,
     );
@@ -249,5 +302,15 @@ tar -xzf emu.tar.gz`,
       { cwd: tree, env: { BETA_TOKEN: ctx.secrets.BETA_TOKEN }, idleTimeoutSeconds: 600 },
     );
     ctx.log('emulated OTA cases passed', { version: manifest.version });
+    await passed.push(
+      new TextEncoder().encode(
+        JSON.stringify({
+          version: manifest.version,
+          emulator: EMULATOR.url,
+          run: ctx.run.number,
+        }),
+      ),
+      'application/vnd.olve.webkvm.emu-pass.v1+json',
+    );
   },
 );

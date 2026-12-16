@@ -53,11 +53,14 @@ export const imageTest = implement(
     timeoutSeconds: 1800,
   }),
   async ({ source }, ctx) => {
+    // On the container's own disk: the shared /olve volume (the fetched tree, TMPDIR) is capped at 1 GiB, and the AOT
+    // publish's obj/, bin/ and temp files outgrew it now and then, which got the pod evicted (#39, #53).
     const tree = await ctx.files.fetch(source.tree);
+    await ctx.sh(`mkdir -p /work/tmp && cp -a ${tree} /work/src`);
     await installBun(ctx, ...AOT_PACKAGES);
     await ctx.exec(['bash', 'tools/api-image.sh', '--native'], {
-      cwd: tree,
-      env: DOTNET_ENV,
+      cwd: '/work/src',
+      env: { ...DOTNET_ENV, TMPDIR: '/work/tmp' },
     });
     ctx.log('API tests passed against the AOT binary');
   },
