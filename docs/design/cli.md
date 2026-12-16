@@ -110,7 +110,7 @@ wkvm device reject-update <switch>          # drop it: the device restarts into 
   in: a 403 prints "this account isn't on the server's allow list".
 - **The central Dex:** an instance whose authority is the central Dex (`https://auth.ovea.pro/dex`, beta
   `https://auth-beta.ovea.pro/dex`) has no `wkvm` login of its own. `wkvm login` records it in the profile
-  (`shared`) and in the shared Olve session (`~/.olve`, owned by the `olve` command, `src/olve/`), and says to run
+  (`shared`) and in the shared Olve session (`~/.olve`, owned by the `olve` command, the `@olivervea/olve-session` package), and says to run
   `olve login` until that session covers it. Commands then take a token from the session, minted for WebKVM's
   audience alone. `wkvm logout` on such a profile points at `olve logout`.
 - **Checking a login:** `wkvm login --check` refreshes an expiring token, then asks the server with one cheap
@@ -186,7 +186,7 @@ As `vr` does it (not `pl`'s GitHub releases):
   - Linux/macOS: `curl -fsSL https://kvm-private.ovea.pro/install.sh | sh` installs to `~/.local/bin/wkvm`.
   - `wkvm update` replaces the binary with the profile's server build, then the `olve` beside it (so olve never
     lags); `--olve-only` replaces olve alone, which is how `olve update` updates through wkvm. `olve update --all`
-    runs `wkvm update` with every other Olve CLI's (`src/olve/README.md`, "Updating").
+    runs `wkvm update` with every other Olve CLI's (the `@olivervea/olve-session` README, "Updating").
 - The pipeline needs no new step. `test` (`tools/check.sh --full`) gains the CLI's `format:check`, `typecheck` and
   `bun test`, and the image build compiles the binaries.
 
