@@ -421,10 +421,11 @@ pins the SDK to an exact version, with no lockfile; Renovate moves the pin.
   `values-*.yaml`. The firmware's ESP-IDF (the builder image and the esp-idf crates) moves as one group.
   Only what it can't look up is left out: images by `latest`, by no tag or by a hash, and the Rust
   nightly in `firmware/rust-toolchain.toml` (no datasource), which moves by hand.
-- **Auto-merge.** Renovate merges its own pull request (squash) on a later run once every check is
-  green, majors included. Dex too, in its own pull request: the chart's bundled Dex isn't deployed here
-  (sign-in goes through the central Dex). It merges itself rather than through GitHub auto-merge, which private repos
-  on the current plan can't use. A pull request with a red check stays open: that is a blocker to fix,
+- **Auto-merge.** Once every check is green, majors included, Renovate labels its pull request
+  `olve-queue` on a later run, and Olve.Pipelines' merge queue tests it on the latest `main` and merges
+  it (rebase), so a night's updates can't break `main` together. Dex too, in its own pull request: the chart's bundled Dex isn't deployed here
+  (sign-in goes through the central Dex). The label, not GitHub auto-merge, asks for the queue, because private repos
+  on the current plan can't use auto-merge. A pull request with a red check stays open: that is a blocker to fix,
   never a reason to hold the update in `renovate.json`.
 
 A fresh deploy needs, per namespace:
