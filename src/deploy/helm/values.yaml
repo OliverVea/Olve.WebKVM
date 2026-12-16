@@ -31,23 +31,21 @@ resources:
 #     clientId: olve-webkvm    # the SPA's public client; default the chart name
 #     allow: { users: [<github login>], orgs: [<org or org:team>], emails: [], subjects: [] }
 # Required, here or as config.Auth__*: the chart refuses to render without auth, and dex without allow.
-# The pipeline sets it from its `auth` config (per target with target.<stage>.auth).
+# The pipeline sets it from its target's `auth` config (target.<stage>.auth).
 auth: {}
 
 # Bundled Dex (OIDC with a GitHub upstream), rendered when auth.mode is dex unless auth.bundled is
 # false, and served under /dex on the app's host: the edge (Olve.Homelab) routes <host>/dex to the
-# <release>-dex Service. The GitHub OAuth app (callback URL <auth.issuer>/callback): `github`, which the
-# chart renders as the Secret <release>-dex-github (the pipeline sets it from its dexBeta/dexProd config),
-# or else an existing Secret named githubSecret (keys github-client-id, github-client-secret).
+# <release>-dex Service. Its GitHub OAuth app (callback URL <auth.issuer>/callback) is `githubOAuthApp`, which
+# the chart renders as the Secret <release>-dex-github (the pipeline sets it from its `dex.<stage>.githubOAuthApp` config).
 dex:
   # v2.45.1, not v2.46.x: v2.46.0 and v2.46.1 hang the token endpoint on the second refresh with sqlite
   # storage (dexidp/dex#5017).
   image: "dexidp/dex:v2.46.1"
   # How long a signed-in token stays valid (a Go duration; Dex's own default is 24h).
   tokenLifetime: 168h
-  # github: { clientId: <Client ID>, clientSecret: <client secret> }
-  github: null
-  githubSecret: olve-webkvm-dex
+  # githubOAuthApp: { clientId: <Client ID>, clientSecret: <client secret> }
+  githubOAuthApp: null
   # More redirect URIs for the SPA client, e.g. http://localhost:5173/callback for a local Vite.
   extraRedirectURIs: []
   storage: 1Gi
@@ -84,8 +82,8 @@ config:
   PublicUrl: "https://kvm-private.ovea.pro"
 
 # Machine tokens by name, in plain text: the chart sets config.Auth__Tokens__<name> to each one's sha256
-# (hex), so only the hash reaches the pod. The pipeline sets beta-test on beta from its BETA_TOKEN secret
-# (the betaTest config). Empty = none, or config.Auth__Tokens__* as given.
+# (hex), so only the hash reaches the pod. The pipeline sets `pipeline` on each stage from its
+# PIPELINE_TOKEN_<STAGE> secret (the pipelineToken config). Empty = none, or config.Auth__Tokens__* as given.
 machineTokens: {}
 
 # Extra env vars from existing Secrets: [{ name: <secret>, optional: <bool>, envMap: { <ENV_VAR>: <key> } }].
@@ -144,7 +142,7 @@ buttonListener:
 virtualXiao:
   enabled: false
   key: virtual-xiao
-  tokenFrom: beta-test
+  tokenFrom: pipeline
   seedFirmware: "0.1.0-6cc5015cf1ec"
   firmwareRegistry: https://registry.ovea.pro/v2/olve-webkvm-firmware
   # The host the firmware dials for the device link; empty = config.Devices__LinkHost.

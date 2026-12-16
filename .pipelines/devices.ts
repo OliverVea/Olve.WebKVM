@@ -6,13 +6,7 @@ import {
   step,
   type Ctx,
 } from '@olivervea/pipelines';
-import {
-  BETA_DEVICES,
-  BETA_TOKEN,
-  DEVICE_ROLLOUT,
-  PROD_DEVICE_TOKEN,
-  PROD_DEVICES,
-} from './config';
+import { DEVICES, PIPELINE_TOKEN_BETA, PIPELINE_TOKEN_PROD } from './config';
 
 /** What GET /api/switches/{id}/device answers (src/spec/switches.tsp, DeviceStatus). */
 interface DeviceStatus {
@@ -387,7 +381,7 @@ export async function updateDevice(
 }
 
 /**
- * Beta's devices, in order (betaDevices.units): first the virtual XIAO (an emulated XIAO that stays set up on beta,
+ * Beta's devices, in order (devices.beta.units): first the virtual XIAO (an emulated XIAO that stays set up on beta,
  * its flash on a volume, src/deploy/helm/files/virtual-xiao), then the real test XIAO, reached over Wi-Fi only. Beta
  * updates each to the image this run ships, held, checks the version, the app and bootloader hashes, the heap and
  * the reset reason, then confirms it or rejects it (and fails, leaving the rest alone). Each push's run updates them
@@ -398,21 +392,24 @@ export const betaDevice = implement(
   step({
     name: 'beta-device',
     description:
-      "Updates beta's device switches (betaDevices.units: the virtual XIAO, then the real test XIAO) in order to the shipped firmware, held on trial: checks the version, the app and bootloader SHA-256, the lowest free heap and the reset reason, then confirms it, or rejects it and fails, leaving the rest. Before that, `transfers` held updates rejected back, with no crash allowed; on a unit with `kvm`, every input pressed and read back on JP1 and the serial log. Skipped while betaDevices is unset.",
+      "Updates beta's device switches (devices.beta.units: the virtual XIAO, then the real test XIAO) in order to the shipped firmware, held on trial: checks the version, the app and bootloader SHA-256, the lowest free heap and the reset reason, then confirms it, or rejects it and fails, leaving the rest. Before that, `transfers` held updates rejected back, with no crash allowed; on a unit with `kvm`, every input pressed and read back on JP1 and the serial log. Skipped while devices.beta is unset.",
     image: 'alpine:3.22',
     input: { firmware: Source, release: HelmRelease },
-    secrets: [BETA_TOKEN],
-    config: [BETA_DEVICES],
+    secrets: [PIPELINE_TOKEN_BETA],
+    config: [DEVICES],
     timeoutSeconds: 3600,
   }),
   async ({ firmware, release }, ctx) => {
-    const beta = ctx.config.betaDevices;
-    if (!beta?.units.length) return ctx.skip('betaDevices is unset');
+    const beta = ctx.config.devices.beta;
+    if (!beta?.units.length) return ctx.skip('devices.beta is unset');
     const tree = await ctx.files.fetch(firmware.tree);
     const shipped = await ctx.readJson<{ version: string; sha256: string }>(
       `${tree}/firmware/dist/firmware.json`,
     );
-    const api = new WebKvm(release.url ?? serviceUrl(release), ctx.secrets.BETA_TOKEN);
+    const api = new WebKvm(
+      release.url ?? serviceUrl(release),
+      ctx.secrets.PIPELINE_TOKEN_BETA,
+    );
     for (const unit of beta.units) {
       await updateDevice(ctx, api, unit.switch, shipped, {
         bootloaders: unit.bootloaders,
@@ -432,7 +429,7 @@ export const betaDevice = implement(
 );
 
 /**
- * Prod's devices, after prod-test: each unit in `prodDevices.units` in turn, the first being the canary (never the
+ * Prod's devices, after prod-test: each unit in `devices.prod.units` in turn, the first being the canary (never the
  * USB switch), updated held and checked as on beta, plus the prod test without presses: the input before and after
  * the restart match, and JP1 agrees with the serial log's last `Routing Change`. A unit that fails is rejected
  * (back on its old image) and the rest are left alone. Every update restarts that switch's controller-side XIAO.
@@ -441,19 +438,19 @@ export const prodDevices = implement(
   step({
     name: 'prod-devices',
     description:
-      "Updates prod's device switches (prodDevices.units) in order, canary first and never the USB switch first: each held on trial, checked as beta-device does plus the input across the restart and JP1 against the serial log, then confirmed; the first failure is rejected and stops the rest. Skipped while prodDevices is unset.",
+      "Updates prod's device switches (devices.prod.units) in order, canary first and never the USB switch first: each held on trial, checked as beta-device does plus the input across the restart and JP1 against the serial log, then confirmed; the first failure is rejected and stops the rest. Skipped while devices.prod is unset.",
     image: 'alpine:3.22',
     input: { firmware: Source, release: HelmRelease },
-    secrets: [PROD_DEVICE_TOKEN],
-    config: [PROD_DEVICES, DEVICE_ROLLOUT],
+    secrets: [PIPELINE_TOKEN_PROD],
+    config: [DEVICES],
     timeoutSeconds: 3600,
   }),
   async ({ firmware, release }, ctx) => {
-    const prod = ctx.config.prodDevices;
-    if (!prod) return ctx.skip('prodDevices is unset');
-    if (!ctx.config.deviceRollout)
+    const prod = ctx.config.devices.prod;
+    if (!prod) return ctx.skip('devices.prod is unset');
+    if (!ctx.secrets.PIPELINE_TOKEN_PROD)
       throw new Error(
-        'prodDevices is set but deviceRollout is not: prod has no token for it',
+        'devices.prod is set but PIPELINE_TOKEN_PROD is not: prod has no token for it',
       );
     if (prod.units[0] === prod.usbSwitch)
       throw new Error('the USB switch is never the canary');
@@ -463,7 +460,7 @@ export const prodDevices = implement(
     );
     const api = new WebKvm(
       release.url ?? serviceUrl(release),
-      ctx.secrets.PROD_DEVICE_TOKEN,
+      ctx.secrets.PIPELINE_TOKEN_PROD,
     );
     for (const key of prod.units) {
       await updateDevice(ctx, api, key, shipped, {
