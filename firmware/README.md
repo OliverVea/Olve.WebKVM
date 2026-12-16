@@ -129,6 +129,24 @@ tools/firmware-emu.py --emu <esp-emu> --api http://127.0.0.1:5480 --link-host 10
 The emulator's gateway (10.0.2.1) is the host's 127.0.0.1. It doesn't cover a brownout during a flash write (a
 reset is clean), real Wi-Fi, or the ESPHome bootloader the switches' XIAOs run: the emulated flash boots this build's.
 
+### The virtual XIAO
+
+Beta has an emulated XIAO for good: the device switch `virtual-xiao`, which `beta-device` updates on every push
+before the real test XIAO. It is the same esp-emu as above, run by `src/deploy/helm/files/virtual-xiao/virtual_xiao.py`
+in its own pod in `apps-beta` (the chart's `virtualXiao`, on in `values-beta.yaml` only), with its 4 MB flash on a
+volume: copied there every minute and when the pod stops, so each update starts from what the last one left, A/B
+slots, trial, confirm and rollback included. The first time, on an empty volume, it sets the switch up from the host
+as `firmware-emu.py` does (with beta's machine token, as a switch that reads its state) on an image of
+`virtualXiao.seedFirmware` from the firmware registry; if the switch is later removed from beta, it sets it up again
+on the image it runs. A panic on its console is in the pod's log with its dump, and WebKVM sees the next boot's
+reset reason, which `beta-device` checks.
+
+Its pins are on a KVM twin (`kvm_twin.py`, on esp-emu's co-simulation socket and UART1 bridge): a low pulse of
+50 ms to 1 s on K1–K4 (GPIO3–6) selects input 4, 3, 2 or 1; JP1 (GPIO7, GPIO10, GPIO20) then shows the input's two
+bits with a 1.0 s `SW` strobe, and UART1 gets `Routing Change PortN=>TxA`. So `beta-device` presses every input
+through WebKVM on every run and reads it back on JP1 and the serial log. `firmware-emu` stays beside it for what
+needs the emulator's control port: the resets that stand in for power cuts.
+
 ### Bench image without TLS
 
 **Bench only.** For a local WebKVM without a certificate (e.g. `dotnet run` on the LAN), build with

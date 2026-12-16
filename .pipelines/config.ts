@@ -133,30 +133,45 @@ export const FIRMWARE_EMU = config(
 
 const Sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
 
-export const DEVICE_UPDATES = config(
-  'deviceUpdates',
-  'The real devices the pipeline updates over Wi-Fi: beta-device updates `beta.switch` on beta. Unset = skipped.',
+export const BETA_DEVICES = config(
+  'betaDevices',
+  "beta-device: beta's device switches it updates over Wi-Fi, in order (it signs in with betaTest's token); a failure stops the rest. Unset = skipped.",
   z
     .object({
-      beta: z
-        .object({
-          switch: z.string().describe("The beta device switch's key on beta."),
-          bootloaders: z
-            .array(Sha256Hex)
-            .default([])
-            .describe('Bootloader SHA-256s it may run; empty = reported, not checked.'),
-          minFreeHeapBytes: z
-            .number()
-            .int()
-            .default(32768)
-            .describe(
-              'The lowest free heap since boot it may report on trial (the firmware warns under 16 KB).',
-            ),
-        })
-        .nullable()
-        .default(null),
+      units: z
+        .array(
+          z.object({
+            switch: z.string().describe("The device switch's key on beta."),
+            bootloaders: z
+              .array(Sha256Hex)
+              .default([])
+              .describe('Bootloader SHA-256s it may run; empty = reported, not checked.'),
+            minFreeHeapBytes: z
+              .number()
+              .int()
+              .default(32768)
+              .describe(
+                'The lowest free heap since boot it may report on trial (the firmware warns under 16 KB).',
+              ),
+            transfers: z
+              .number()
+              .int()
+              .default(0)
+              .describe(
+                'When the firmware changed: held updates to the trial, each timed and rejected back, before the one it keeps; a crash (a boot after a panic or watchdog reset) or a transfer that fails fails the step.',
+              ),
+            kvm: z
+              .boolean()
+              .default(false)
+              .describe(
+                'It is on a KVM (the virtual XIAO: the KVM twin): the input across the restart and JP1 against the serial log are checked, and every input is pressed through WebKVM on every run.',
+              ),
+          }),
+        )
+        .describe('Device switch keys and what to check on each, in order.'),
     })
-    .default({ beta: null }),
+    .nullable()
+    .default(null),
 );
 
 export const PROD_DEVICE_TOKEN = secret(
