@@ -1,0 +1,89 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Dependency updates for an Olve.WebKVM (the olve-api template default, plus the firmware). Renovate (self-hosted, nightly) opens a pull request per update or group; once its 3-day minimum release age has passed and every check on it is green (olve/ci from .pipelines/ci.ts), Renovate merges it itself on a later run, majors included. A pull request with a red check stays open as a blocker to fix.",
+  "extends": ["config:recommended"],
+  "minimumReleaseAge": "3 days",
+  "internalChecksFilter": "strict",
+  "automerge": true,
+  "automergeType": "pr",
+  "platformAutomerge": false,
+  "automergeStrategy": "squash",
+  "helm-values": {
+    "managerFilePatterns": ["/(^|/)values-[^/]+\\.ya?ml$/"]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Image strings in the pipeline's TypeScript. Only tags that start with a version number, so 'node:fs' or 'host:8080' don't match.",
+      "managerFilePatterns": ["/(^|/)\\.pipelines/.+\\.ts$/"],
+      "matchStrings": [
+        "['\"](?<depName>(?:[a-z0-9][a-z0-9.-]*(?::[0-9]+)?/)?[a-z0-9][a-z0-9._-]*(?:/[a-z0-9][a-z0-9._-]*)*):(?<currentValue>v?[0-9]+\\.[A-Za-z0-9._-]*)(?:@(?<currentDigest>sha256:[a-f0-9]{64}))?['\"]"
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "The bun the pipeline installs into the .NET SDK image (bun.sh/install ... bun-vX.Y.Z).",
+      "managerFilePatterns": ["/(^|/)\\.pipelines/.+\\.ts$/"],
+      "matchStrings": ["\\bbun-v(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)\\b"],
+      "depNameTemplate": "bun",
+      "packageNameTemplate": "oven-sh/bun",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^bun-v(?<version>.+)$",
+      "versioningTemplate": "semver"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Moves together: the C# TypeSpec emitter (npm) and Olve.TypeSpec (NuGet).",
+      "matchPackageNames": ["@olivervea/typespec-csharp", "Olve.TypeSpec"],
+      "groupName": "TypeSpec C# emitter"
+    },
+    {
+      "description": "Moves together: the bun image, the bun the pipeline installs and @types/bun.",
+      "matchPackageNames": ["oven/bun", "bun", "@types/bun"],
+      "groupName": "bun"
+    },
+    {
+      "description": "Moves together: the @typespec/* packages.",
+      "matchPackageNames": ["@typespec/**"],
+      "groupName": "TypeSpec"
+    },
+    {
+      "description": "Moves together: the .NET SDK and runtime images (Dockerfile, the pipeline) and global.json.",
+      "matchPackageNames": ["mcr.microsoft.com/dotnet/**", "dotnet-sdk"],
+      "groupName": ".NET"
+    },
+    {
+      "description": "Moves together: the firmware's ESP-IDF (the builder image in .pipelines and the chart) and the esp-idf crates that bind it.",
+      "matchPackageNames": ["espressif/idf", "esp-idf-svc", "esp-idf-sys", "esp-idf-hal", "embuild"],
+      "groupName": "ESP-IDF"
+    },
+    {
+      "description": "One pull request for all minor and patch bumps, the groups above included (they still move together in it). Majors keep their own pull request, or their group's.",
+      "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+      "groupName": "all non-major dependencies",
+      "groupSlug": "all-minor-patch"
+    },
+    {
+      "description": "prettier gets its own pull request: a new version reformats code, so it may need a formatting commit and would hold up the non-major group.",
+      "matchPackageNames": ["prettier"],
+      "groupName": "prettier",
+      "groupSlug": "prettier"
+    },
+    {
+      "description": "Dex gets its own pull request that a person merges: CI and the beta tests never refresh a token, and v2.46.1 hangs refreshing a rotated one (dexidp/dex#5017).",
+      "matchPackageNames": ["dexidp/dex", "ghcr.io/dexidp/dex"],
+      "groupName": "Dex",
+      "groupSlug": "dex",
+      "automerge": false
+    },
+    {
+      "description": "Not an update Renovate can look up: images by latest (our own, such as the chart's image), by no tag, or by a content hash or commit.",
+      "matchDatasources": ["docker"],
+      "matchCurrentValue": "/^(latest|src-[0-9a-f]+|[0-9a-f]{7,64})?$/",
+      "enabled": false
+    }
+  ]
+}

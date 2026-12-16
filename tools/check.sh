@@ -49,7 +49,7 @@ has() { [[ -n "${want[$1]:-}" ]]; }
 
 step() { printf '\n== %s\n' "$*"; }
 deps() { [[ -d node_modules ]] || bun install --frozen-lockfile; }
-# The pipeline follows the SDK's beta tag with no lockfile.
+# The pipeline pins the SDK to an exact version, with no lockfile.
 pipeline_deps() { [[ -d node_modules ]] || bun install; }
 
 if [[ "$mode" == "--fix" ]]; then

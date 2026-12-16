@@ -407,7 +407,25 @@ A pull request gets `ci` (`.pipelines/ci.ts`): `source`, then `firmware-build` â
 Any failure stops the run before prod; `deployTo=beta` stops after beta. Secrets are by name only
 (`GITHUB_TOKEN`, `SSH_PRIVATE_KEY`, `BETA_TOKEN`, `DEX_GITHUB_SECRET_BETA`, `DEX_GITHUB_SECRET_PROD`,
 set with `pl secret set`). The pipeline
-follows the SDK's `beta` tag with no lockfile.
+pins the SDK to an exact version, with no lockfile; Renovate moves the pin.
+
+### Pull requests and Renovate
+
+- **CI** (`ci`, above) runs only for authors in Olve.Pipelines' `ci.authors` config (the owner and
+  `olve-renovate[bot]`).
+- **Renovate** (self-hosted, a nightly run as the GitHub App `olve-renovate`) works on repos with a
+  `renovate.json`. It proposes every update after a 3-day minimum release age: one pull request for
+  all minor and patch bumps, one per major, and groups that move together (the bun image, the bun
+  the pipeline installs and `@types/bun`; the .NET images and `global.json`; `@typespec/*`; the C#
+  TypeSpec emitter and `Olve.TypeSpec`). It also reads image strings in `.pipelines/**/*.ts` and
+  `values-*.yaml`. The firmware's ESP-IDF (the builder image and the esp-idf crates) moves as one group.
+  Only what it can't look up is left out: images by `latest`, by no tag or by a hash, and the Rust
+  nightly in `firmware/rust-toolchain.toml` (no datasource), which moves by hand.
+- **Auto-merge.** Renovate merges its own pull request (squash) on a later run once every check is
+  green, majors included, except Dex: its pull request is merged by a person, since no check refreshes
+  a token (dexidp/dex#5017). It merges itself rather than through GitHub auto-merge, which private repos
+  on the current plan can't use. A pull request with a red check stays open: that is a blocker to fix,
+  never a reason to hold the update in `renovate.json`.
 
 A fresh deploy needs, per namespace:
 
