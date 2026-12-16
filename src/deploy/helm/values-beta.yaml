@@ -8,3 +8,7 @@ config:
   # Beta's device link host (Devices:LinkHost), LAN-only like prod's.
   Devices__LinkHost: "kvm-link-beta.ovea.pro"
   PublicUrl: "https://kvm-beta.ovea.pro"
+
+# The virtual XIAO, the device switch virtual-xiao: beta-device updates and presses it on every push.
+virtualXiao:
+  enabled: true

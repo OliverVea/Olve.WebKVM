@@ -109,3 +109,35 @@ secrets:
 #     kubernetesSecret: { name: otlp-headers, key: headers }   # "k1=v1,k2=v2"
 telemetry:
   exporter: none
+
+# The virtual XIAO (templates/virtual-xiao.yaml, files/virtual-xiao/): an emulated XIAO on esp-emu that stays set up
+# as the device switch `key`, its flash on a volume and a KVM twin on its pins, for beta's pipeline to update and press
+# on every push. Off here; values-beta.yaml turns it on. It sets its switch up with the machine token
+# machineTokens[tokenFrom], from an image of seedFirmware (a tag of the firmware registry) the first time only.
+virtualXiao:
+  enabled: false
+  key: virtual-xiao
+  tokenFrom: beta-test
+  seedFirmware: "0.1.0-6cc5015cf1ec"
+  firmwareRegistry: https://registry.ovea.pro/v2/olve-webkvm-firmware
+  # The host the firmware dials for the device link; empty = config.Devices__LinkHost.
+  linkHost: ""
+  # The firmware's builder image (FIRMWARE_BUILDER_IMAGE in .pipelines/lib/toolchain.ts): its Python has what the
+  # setup and the NVS image need.
+  image: "espressif/idf:v5.5.6@sha256:851f136a2c09cf17c13e952b9975606d7d1050be1480b1fd82c7ea4bce78cfb3"
+  # esp-emu, as firmware-emu pins it (EMULATOR in .pipelines/firmware.ts): downloaded once onto the volume.
+  emulator:
+    url: https://github.com/espressif/esp-emulator/releases/download/v1.5.0/esp-emu-1.5.0-x86_64-unknown-linux-gnu.tar.gz
+    sha256: 6913e0dca08023ed0e298499a05ef05518feecfca8c6812ca93ebd9fe5adb9c9
+    binary: esp-emu-1.5.0-x86_64-unknown-linux-gnu/esp-emu
+  # How often the emulated flash is copied onto the volume, besides when the pod stops.
+  snapshotSeconds: 60
+  persistence:
+    size: 256Mi
+    storageClass: ""
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      memory: 1Gi

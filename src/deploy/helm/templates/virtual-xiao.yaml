@@ -1,0 +1,127 @@
+{{- /*
+The virtual XIAO (files/virtual-xiao/virtual_xiao.py): an emulated XIAO that stays set up on this WebKVM as the
+device switch virtualXiao.key, with its flash on a volume and a KVM twin on its pins. For beta's pipeline: off
+unless virtualXiao.enabled (values-beta.yaml). Nothing in its pod changes with a push, so a deploy doesn't restart
+it in the middle of an update; a change to its scripts or settings does, and it saves its flash first.
+*/ -}}
+{{- with .Values.virtualXiao }}
+{{- if .enabled }}
+{{- $name := printf "%s-virtual-xiao" $.Release.Name }}
+{{- $token := index ($.Values.machineTokens | default dict) .tokenFrom }}
+{{- if not $token }}
+{{- fail (printf "virtualXiao needs machineTokens.%s: it sets its switch up with that token" .tokenFrom) }}
+{{- end }}
+{{- $files := $.Files.Glob "files/virtual-xiao/*.py" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    app: {{ $name }}
+data:
+{{ $files.AsConfig | indent 2 }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}
+  labels:
+    app: {{ $name }}
+type: Opaque
+data:
+  token: {{ $token | b64enc | quote }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}
+  labels:
+    app: {{ $name }}
+  annotations:
+    # The emulated flash: the image it runs and its credential. Survives `helm uninstall`.
+    "helm.sh/resource-policy": keep
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- with .persistence.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .persistence.size }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    app: {{ $name }}
+spec:
+  # One emulator: two with the same credential would fight over the switch.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: {{ $name }}
+  template:
+    metadata:
+      labels:
+        app: {{ $name }}
+      annotations:
+        checksum/scripts: {{ $files.AsConfig | sha256sum }}
+    spec:
+      # Time for the last copy of the flash onto the volume.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: virtual-xiao
+          image: {{ .image | quote }}
+          command:
+            - bash
+            - -c
+            - export IDF_PATH_FORCE=1 && . "$IDF_PATH/export.sh" >/dev/null && exec python /app/virtual_xiao.py
+          workingDir: /app
+          env:
+            - name: WEBKVM_API
+              value: {{ printf "http://%s:%v" $.Release.Name $.Values.service.port | quote }}
+            - name: WEBKVM_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $name }}
+                  key: token
+            - name: LINK_HOST
+              value: {{ .linkHost | default $.Values.config.Devices__LinkHost | quote }}
+            - name: KEY
+              value: {{ .key | quote }}
+            - name: SEED_FIRMWARE
+              value: {{ .seedFirmware | quote }}
+            - name: FIRMWARE_REGISTRY
+              value: {{ .firmwareRegistry | quote }}
+            - name: EMULATOR_URL
+              value: {{ .emulator.url | quote }}
+            - name: EMULATOR_SHA256
+              value: {{ .emulator.sha256 | quote }}
+            - name: EMULATOR_BINARY
+              value: {{ .emulator.binary | quote }}
+            - name: SNAPSHOT_SECONDS
+              value: {{ .snapshotSeconds | quote }}
+            - name: DATA
+              value: /data
+            - name: PYTHONUNBUFFERED
+              value: "1"
+          resources:
+            {{- toYaml .resources | nindent 12 }}
+          volumeMounts:
+            - name: scripts
+              mountPath: /app
+              readOnly: true
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: scripts
+          configMap:
+            name: {{ $name }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ $name }}
+{{- end }}
+{{- end }}

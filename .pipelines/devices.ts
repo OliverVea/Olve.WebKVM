@@ -7,9 +7,9 @@ import {
   type Ctx,
 } from '@olivervea/pipelines';
 import {
+  BETA_DEVICES,
   BETA_TOKEN,
   DEVICE_ROLLOUT,
-  DEVICE_UPDATES,
   PROD_DEVICE_TOKEN,
   PROD_DEVICES,
 } from './config';
@@ -27,7 +27,12 @@ interface DeviceStatus {
     bootloaderSha256: string | null;
     minFreeHeapBytes: number | null;
   } | null;
-  update: { version: string; phase: string; reason: string | null } | null;
+  update: {
+    version: string;
+    phase: string;
+    reason: string | null;
+    startedAt: string;
+  } | null;
 }
 
 interface Switch {
@@ -45,6 +50,8 @@ export interface DeviceExpectations {
   minFreeHeapBytes: number;
   /** The prod test: the input before and after the restart match, and JP1 agrees with the serial log. */
   switchChecks: boolean;
+  /** Held updates to the trial and rejected back before the one it keeps, each timed (see `transfers`). */
+  transfers?: number;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -59,10 +66,16 @@ export class WebKvm {
     method: string,
     path: string,
     ok = [200, 202],
+    body?: unknown,
   ): Promise<{ status: number; body: T }> {
     const res = await fetch(this.base + path, {
       method,
-      headers: { Authorization: `Bearer ${this.token}`, Accept: 'application/json' },
+      headers: {
+        Authorization: `Bearer ${this.token}`,
+        Accept: 'application/json',
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await res.text();
     if (!ok.includes(res.status))
@@ -101,6 +114,149 @@ async function serialInput(api: WebKvm, switchId: string): Promise<number | null
   return routed ? 4 - Number(routed.text['Routing Change Port'.length]) : null;
 }
 
+const CRASHES = ['panic', 'watchdog'];
+
+/**
+ * `n` held updates in a row, each to its trial and rejected back to the old image, as tools/firmware-emu.py's
+ * downloads case did on a fresh emulator: the TLS link reads and writes all through a transfer, so a race in it shows
+ * up here. Each transfer's time (`sending` to `rebooting`) is logged. Returns what went wrong: a transfer that didn't
+ * reach its trial, and every boot seen after a crash (WebKVM shows the reset reason of each boot), counted, not
+ * stopped at, so it gives a rate.
+ */
+async function transfers(
+  ctx: Ctx,
+  api: WebKvm,
+  key: string,
+  path: string,
+  old: string,
+  n: number,
+): Promise<string[]> {
+  const problems: string[] = [];
+  const crashes = new Map<string, string>();
+  const seconds: number[] = [];
+  const watch = (s: DeviceStatus) => {
+    if (s.boot && CRASHES.includes(s.boot.resetReason))
+      crashes.set(s.boot.bootId, s.boot.resetReason);
+  };
+  for (let i = 1; i <= n; i++) {
+    const before = (await api.call<DeviceStatus>('GET', path)).body;
+    watch(before);
+    const offered = await api.call<unknown>(
+      'POST',
+      `${path}/update?hold=true`,
+      [202, 409, 503],
+    );
+    if (offered.status !== 202) {
+      problems.push(
+        `transfer ${i}: the offer got HTTP ${offered.status} ${JSON.stringify(offered.body)}`,
+      );
+      await api.waitFor(
+        path,
+        (s) => {
+          watch(s);
+          return s.connected && !s.boot?.onTrial;
+        },
+        300,
+        `${key} back`,
+      );
+      continue;
+    }
+    let sending: number | null = null;
+    let rebooting: number | null = null;
+    const end = Date.now() + 600_000;
+    let st = before;
+    for (;;) {
+      st = (await api.call<DeviceStatus>('GET', path)).body;
+      watch(st);
+      const u = st.update;
+      if (u && u.startedAt !== before.update?.startedAt) {
+        if (u.phase === 'sending') sending ??= Date.now();
+        if (u.phase === 'rebooting') rebooting ??= Date.now();
+        if (['trial', 'failed', 'rolledBack', 'rejected', 'confirmed'].includes(u.phase))
+          break;
+      }
+      if (Date.now() > end)
+        throw new Error(`${key}'s transfer ${i}: still ${JSON.stringify(st)}`);
+      await sleep(1000);
+    }
+    const u = st.update!;
+    if (u.phase !== 'trial') {
+      problems.push(`transfer ${i} ended ${u.phase}: ${u.reason}`);
+      ctx.log('transfer failed', {
+        key,
+        transfer: i,
+        phase: u.phase,
+        reason: u.reason,
+        boot: st.boot,
+      });
+    } else {
+      const s =
+        sending && rebooting ? Math.round((rebooting - sending) / 100) / 10 : null;
+      if (s !== null) seconds.push(s);
+      ctx.log('transfer', { key, transfer: `${i}/${n}`, seconds: s });
+      await api.call('POST', `${path}/reject`, [202]);
+    }
+    await api.waitFor(
+      path,
+      (x) => {
+        watch(x);
+        return x.connected && x.firmware === old && !x.boot?.onTrial;
+      },
+      300,
+      `${key} back on ${old} after transfer ${i}`,
+    );
+  }
+  const mean = seconds.length
+    ? Math.round((seconds.reduce((a, b) => a + b, 0) / seconds.length) * 10) / 10
+    : null;
+  ctx.log('transfers', {
+    key,
+    transfers: n,
+    reachedTrial: n - problems.length,
+    crashes: crashes.size,
+    meanSeconds: mean,
+    maxSeconds: seconds.length ? Math.max(...seconds) : null,
+  });
+  if (crashes.size)
+    problems.push(
+      `${crashes.size} crash(es) in ${n} transfers: ${[...crashes].map(([id, r]) => `boot ${id} after a ${r} reset`).join(', ')}`,
+    );
+  return problems;
+}
+
+/**
+ * Presses every input of a switch that reads its state through WebKVM, ending on the one it showed, and checks
+ * that JP1 (the switch's active input) and the serial log's last `Routing Change` follow each press.
+ */
+export async function pressEveryInput(
+  ctx: Ctx,
+  api: WebKvm,
+  sw: Switch,
+): Promise<string[]> {
+  const problems: string[] = [];
+  const start = (await api.call<Switch>('GET', `/api/switches/${sw.id}`)).body
+    .activeInput;
+  const order = start ? [1, 2, 3, 4].map((k) => ((start - 1 + k) % 4) + 1) : [1, 2, 3, 4];
+  for (const input of order) {
+    await api.call('POST', `/api/switches/${sw.id}/requests`, [202], { input });
+    const end = Date.now() + 30_000;
+    let shown: number | null = null;
+    while (Date.now() < end) {
+      shown = (await api.call<Switch>('GET', `/api/switches/${sw.id}`)).body.activeInput;
+      if (shown === input) break;
+      await sleep(500);
+    }
+    // The strobe ends 1 s after the change; the serial line comes with it.
+    await sleep(1500);
+    const serial = await serialInput(api, sw.id);
+    ctx.log('pressed', { key: sw.key, input, jp1: shown, serial });
+    if (shown !== input) problems.push(`pressed input ${input}, JP1 shows ${shown}`);
+    if (serial !== input)
+      problems.push(`pressed input ${input}, the serial log says ${serial}`);
+  }
+  return problems;
+}
+
 /**
  * Updates one switch's device to the image this service ships, held on trial: it waits for the device to come
  * back on it, checks what it reports, and confirms it, or rejects it and throws. Returns false when the device runs
@@ -128,6 +284,20 @@ export async function updateDevice(
   if (!before.connected) throw new Error(`${key}'s device is not connected`);
   const inputBefore = sw.activeInput;
 
+  if (expect.transfers) {
+    const failed = await transfers(
+      ctx,
+      api,
+      key,
+      path,
+      before.firmware,
+      expect.transfers,
+    );
+    if (failed.length) throw new Error(`${key}: ${failed.join('; ')}`);
+  }
+
+  // The update before (a transfer's, or the last run's) has ended in one of the phases waited on below: wait for this one's.
+  const prior = (await api.call<DeviceStatus>('GET', path)).body.update?.startedAt;
   const offered = await api.call<unknown>('POST', `${path}/update?hold=true`, [202, 409]);
   if (offered.status === 409)
     throw new Error(`${key} refused the update: ${JSON.stringify(offered.body)}`);
@@ -135,6 +305,7 @@ export async function updateDevice(
   const trial = await api.waitFor(
     path,
     (s) =>
+      s.update?.startedAt !== prior &&
       ['trial', 'failed', 'rolledBack', 'confirmed', 'rejected'].includes(
         s.update?.phase ?? '',
       ),
@@ -216,35 +387,47 @@ export async function updateDevice(
 }
 
 /**
- * The beta device: a real XIAO on beta, reached over Wi-Fi only. Beta updates it to the image this run ships, held,
- * checks the version, the app and bootloader hashes, the heap and the reset reason, then confirms it or rejects it
- * (and fails). Each push's run updates it again from the image the last one left, so every run is also a second
- * update from a new image. Skipped while `deviceUpdates.beta` is unset.
+ * Beta's devices, in order (betaDevices.units): first the virtual XIAO (an emulated XIAO that stays set up on beta,
+ * its flash on a volume, src/deploy/helm/files/virtual-xiao), then the real test XIAO, reached over Wi-Fi only. Beta
+ * updates each to the image this run ships, held, checks the version, the app and bootloader hashes, the heap and
+ * the reset reason, then confirms it or rejects it (and fails, leaving the rest alone). Each push's run updates them
+ * again from the image the last one left. Before that, a unit with `transfers` takes that many held updates, rejected
+ * back, counting crashes; on a unit with `kvm`, every input is pressed on every run, firmware changed or not.
  */
 export const betaDevice = implement(
   step({
     name: 'beta-device',
     description:
-      "Updates beta's real device switch (deviceUpdates.beta.switch) to the shipped firmware, held on trial: checks the version, the app and bootloader SHA-256, the lowest free heap and the reset reason, then confirms it, or rejects it and fails. Skipped while deviceUpdates.beta is unset.",
+      "Updates beta's device switches (betaDevices.units: the virtual XIAO, then the real test XIAO) in order to the shipped firmware, held on trial: checks the version, the app and bootloader SHA-256, the lowest free heap and the reset reason, then confirms it, or rejects it and fails, leaving the rest. Before that, `transfers` held updates rejected back, with no crash allowed; on a unit with `kvm`, every input pressed and read back on JP1 and the serial log. Skipped while betaDevices is unset.",
     image: 'alpine:3.22',
     input: { firmware: Source, release: HelmRelease },
     secrets: [BETA_TOKEN],
-    config: [DEVICE_UPDATES],
-    timeoutSeconds: 1200,
+    config: [BETA_DEVICES],
+    timeoutSeconds: 3600,
   }),
   async ({ firmware, release }, ctx) => {
-    const beta = ctx.config.deviceUpdates?.beta;
-    if (!beta) return ctx.skip('deviceUpdates.beta is unset');
+    const beta = ctx.config.betaDevices;
+    if (!beta?.units.length) return ctx.skip('betaDevices is unset');
     const tree = await ctx.files.fetch(firmware.tree);
     const shipped = await ctx.readJson<{ version: string; sha256: string }>(
       `${tree}/firmware/dist/firmware.json`,
     );
     const api = new WebKvm(release.url ?? serviceUrl(release), ctx.secrets.BETA_TOKEN);
-    await updateDevice(ctx, api, beta.switch, shipped, {
-      bootloaders: beta.bootloaders,
-      minFreeHeapBytes: beta.minFreeHeapBytes,
-      switchChecks: false,
-    });
+    for (const unit of beta.units) {
+      await updateDevice(ctx, api, unit.switch, shipped, {
+        bootloaders: unit.bootloaders,
+        minFreeHeapBytes: unit.minFreeHeapBytes,
+        switchChecks: unit.kvm,
+        transfers: unit.transfers,
+      });
+      if (unit.kvm) {
+        const sw = (await api.call<Switch[]>('GET', '/api/switches')).body.find(
+          (s) => s.key === unit.switch,
+        )!;
+        const problems = await pressEveryInput(ctx, api, sw);
+        if (problems.length) throw new Error(`${unit.switch}: ${problems.join('; ')}`);
+      }
+    }
   },
 );
 
