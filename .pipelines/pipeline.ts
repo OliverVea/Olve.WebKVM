@@ -123,19 +123,24 @@ let app = pipeline({
         (from) => ({ source: from.source, image: from.build }),
       ]),
   })
-  .stage({ systemName: 'beta-test', displayName: 'Beta tests' }, [
-    betaTest,
-    (from) => ({
-      source: from.source,
-      release: from['deploy-beta'],
-      firmware: from['firmware-build'],
-    }),
-  ])
-  // The emulated device first, then beta's real one: it gets the firmware only after its OTA passed in the emulator.
-  .stage({ systemName: 'firmware-emu', displayName: 'Firmware emulator' }, [
-    firmwareEmu,
-    (from) => ({ firmware: from['firmware-build'], release: from['deploy-beta'] }),
-  ])
+  // firmware-emu needs the new beta (it is what offers the emulated device the image this run ships), so it runs
+  // beside beta-test rather than before it; beta's devices come after both, the real one only once the OTA passed in
+  // the emulator (or passed before on the same images).
+  .stage(
+    { systemName: 'beta-test', displayName: 'Beta tests' },
+    [
+      betaTest,
+      (from) => ({
+        source: from.source,
+        release: from['deploy-beta'],
+        firmware: from['firmware-build'],
+      }),
+    ],
+    [
+      firmwareEmu,
+      (from) => ({ firmware: from['firmware-build'], release: from['deploy-beta'] }),
+    ],
+  )
   .stage({ systemName: 'beta-devices', displayName: 'Beta devices' }, [
     betaDevice,
     (from) => ({ firmware: from['firmware-build'], release: from['deploy-beta'] }),

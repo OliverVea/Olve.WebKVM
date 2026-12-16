@@ -117,7 +117,7 @@ hashes the device reports against the files. The `downloads` case runs 25 whole 
 each held and rejected back, and times each: reads and writes on the TLS link overlap all through a transfer, and a
 race between them panicked about one transfer in five on 0.1.0+6cc5015cf1ec. A panic on the console (`Guru
 Meditation`) fails the run at once, with its register dump; the downloads case counts its panics and goes on, then
-fails if there was any. In the pipeline, `firmware-emu` runs the release image against beta.
+fails if there was any. In the pipeline, `firmware-emu` runs the release image against beta, beside `beta-test`, and is skipped when it passed before on the same release and `-next` images, esp-emu and harness.
 Locally, with a WebKVM on the bench image (below) and `Auth:Disable=true` on a free port (not 5000–5299 on the build
 machine, which the pipelines' test slots use):
 
