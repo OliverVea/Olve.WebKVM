@@ -43,8 +43,8 @@ if [[ "$mode" == "--native" ]]; then
   mkdir -p "$app/wwwroot"
   cp -r src/frontend/dist/. "$app/wwwroot/"
   # This platform's wkvm and olve, where the Dockerfile's cli stage puts every platform's, for /download.
-  (cd src/olve && deps && bun build src/main.ts --compile --minify --outfile "$app/cli/olve-linux-x64" >/dev/null)
   (cd src/cli && deps && bun build src/main.ts --compile --minify --outfile "$app/cli/wkvm-linux-x64" >/dev/null)
+  (cd src/cli && bun build node_modules/@olivervea/olve-session/src/main.ts --compile --minify --outfile "$app/cli/olve-linux-x64" >/dev/null)
   start() {
     local name=$1
     shift

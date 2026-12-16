@@ -23,7 +23,6 @@ src/
 │   └── Olve.WebKVM.ApiTests/     API tests over HTTP (TUnit): in-process, or API_BASE_URL
 ├── frontend/                           Vanilla Web Components + TypeScript SPA (bun), served from the server's wwwroot
 ├── cli/                                The wkvm CLI (bun, compiled per platform into the image's cli/); scenarios/ holds its Gherkin features
-├── olve/                               olve, the shared sign-in of the Olve CLIs: a copy of Olve.Template.Api's src/olve/ (its README.md)
 └── deploy/helm/                        The chart: a ClusterIP Service, no Ingress
 .pipelines/                             The Olve.Pipelines pipeline (beta, then prod)
 docs/design/                            Architecture and roadmap
@@ -320,8 +319,9 @@ twice, on the InMemory driver and on the ESPHome driver (for `EspHomeTests`), ea
 
 `wkvm` (`src/cli/`, [docs/design/cli.md](docs/design/cli.md)) is a bun + TypeScript client on the contract's
 generated client, compiled per platform by the Dockerfile's `cli` stage into the image's `cli/`, so each server
-serves the `wkvm` that matches its API. The same stage builds `olve` (`src/olve/`), the shared sign-in for
-instances on the central Dex, and the install scripts install both:
+serves the `wkvm` that matches its API. The same stage builds `olve`, the shared sign-in for instances on the
+central Dex, from the `@olivervea/olve-session` package `src/cli/package.json` pins (published from
+Olve.Utilities; a fix there reaches wkvm and olve when that pin is bumped), and the install scripts install both:
 
 ```bash
 irm https://kvm-private.ovea.pro/install.ps1 | iex            # Windows: %LOCALAPPDATA%\Programs\wkvm, on the user PATH
