@@ -252,11 +252,11 @@ Where each test runs in the pipeline (Deploy), and how long it took in `pl dev r
 | 2 | `image-test` | `tools/api-image.sh --native`: the API tests against the AOT binary, on the InMemory driver (presses, fake devices) and the ESPHome driver (fake XIAOs), then the `wkvm` scenarios against the InMemory app | 1.5 min | |
 | 2 | `firmware-build` | `tools/firmware-build.sh`: the firmware image and its `-next` twin, or both from the registry when their version was built before | 70 s warm on the build machine; cold in a pod, longer | |
 | 2 | `firmware-test` | `tools/firmware-test.sh`: the firmware's host tests | 45 s | `firmware/` in the tree, else skipped |
-| 4 | `beta-test` | The API tests against beta's in-cluster Service (fake devices, no presses), the `wkvm` scenarios with wkvm installed from beta (no presses), beta's Dex discovery, the SPA | 30 s | `BETA_TOKEN` |
-| 4 | `firmware-emu` | Beside `beta-test` (it needs the new beta, which offers the image). `tools/firmware-emu.py`: the release firmware on esp-emu against beta, updated from its `-next` twin, with resets mid-download, after the boot slot is set, during the trial and after the confirm, otadata read back after each; 25 transfers in a row, each timed; any panic on the console fails it. Skipped when it passed before on the same release and `-next` images, esp-emu and harness (a marker `emu-passed-<key>` in the firmware registry), as on a server-only push | 12 min; seconds when skipped | `BETA_TOKEN`, `firmwareEmu.linkHost` (unset: the step fails, and with it the run) |
-| 5 | `beta-device` | Beta's device switches (`betaDevices.units`) in order: the virtual XIAO (`virtual-xiao`, the release firmware on esp-emu in `apps-beta` for good, its flash on a volume, a KVM twin on its pins; Firmware above), then the real test XIAO over Wi-Fi. Each is updated to the shipped firmware with `hold`, then its version, app and bootloader SHA-256, lowest free heap and reset reason are checked, and the image is confirmed, or rejected (back on the old image) and the step fails, leaving the rest. Before the update, a unit's `transfers` held updates (25 on the virtual XIAO), each timed and rejected back, with no crash allowed; on a unit with `kvm` (the virtual XIAO), the input across the restart, JP1 against the serial log, and every input pressed and read back on every run | 1–2 min a unit; 25 transfers about 10 min | `BETA_TOKEN`; skipped while `betaDevices` is unset |
+| 4 | `beta-test` | The API tests against beta's in-cluster Service (fake devices, no presses), the `wkvm` scenarios with wkvm installed from beta (no presses), beta's Dex discovery, the SPA | 30 s | `PIPELINE_TOKEN_BETA` |
+| 4 | `firmware-emu` | Beside `beta-test` (it needs the new beta, which offers the image). `tools/firmware-emu.py`: the release firmware on esp-emu against beta, updated from its `-next` twin, with resets mid-download, after the boot slot is set, during the trial and after the confirm, otadata read back after each; 25 transfers in a row, each timed; any panic on the console fails it. Skipped when it passed before on the same release and `-next` images, esp-emu and harness (a marker `emu-passed-<key>` in the firmware registry), as on a server-only push | 12 min; seconds when skipped | `PIPELINE_TOKEN_BETA`; the emulated device dials the link host beta answers its setup with (beta's `Devices:LinkHost`): empty or the in-cluster host it called, the step fails, and with it the run |
+| 5 | `beta-device` | Beta's device switches (`devices.beta.units`) in order: the virtual XIAO (`virtual-xiao`, the release firmware on esp-emu in `apps-beta` for good, its flash on a volume, a KVM twin on its pins; Firmware above), then the real test XIAO over Wi-Fi. Each is updated to the shipped firmware with `hold`, then its version, app and bootloader SHA-256, lowest free heap and reset reason are checked, and the image is confirmed, or rejected (back on the old image) and the step fails, leaving the rest. Before the update, a unit's `transfers` held updates (25 on the virtual XIAO), each timed and rejected back, with no crash allowed; on a unit with `kvm` (the virtual XIAO), the input across the restart, JP1 against the serial log, and every input pressed and read back on every run | 1–2 min a unit; 25 transfers about 10 min | `PIPELINE_TOKEN_BETA`; skipped while `devices.beta` is unset |
 | 6 | `prod-test` | Read-only smoke test of prod, including the `wkvm` download and install scripts | 2 s | |
-| 7 | `prod-devices` | Prod's device switches (`prodDevices.units`) in order, the first the canary and never the USB switch: each updated with `hold`, checked as in `beta-device` plus the input across the restart and `JP1` against the serial log's last `Routing Change` (no presses), then confirmed; the first failure is rejected and stops the rest | 1–2 min a unit | `PROD_DEVICE_TOKEN` through `deviceRollout.token` (deploy-prod hashes it into prod as the `device-rollout` machine token, also while `prodDevices` is unset); skipped while `prodDevices` is unset |
+| 7 | `prod-devices` | Prod's device switches (`devices.prod.units`) in order, the first the canary and never the USB switch: each updated with `hold`, checked as in `beta-device` plus the input across the restart and `JP1` against the serial log's last `Routing Change` (no presses), then confirmed; the first failure is rejected and stops the rest | 1–2 min a unit | `PIPELINE_TOKEN_PROD` (deploy-prod hashes `pipelineToken.prod` into prod as the `pipeline` machine token, also while `devices.prod` is unset); skipped while `devices.prod` is unset |
 
 A pull request's `ci` runs stage 2 without `build`. Where a new test goes:
 
@@ -391,18 +391,18 @@ with `pl dev describe`.
    `build` (kaniko, base images through the homelab pull-through caches) from `firmware-build`'s tree, so the
    image ships the firmware.
 2. `deploy-beta` (Helm, `apps-beta`) → `beta-test`: the whole API test suite
-   against beta's in-cluster Service with beta's machine token (`BETA_TOKEN`) and fake devices on its device
+   against beta's in-cluster Service with the pipeline's machine token on beta (`PIPELINE_TOKEN_BETA`) and fake devices on its device
    link (`API_FAKE_DEVICES=1`, never `API_MAY_PRESS`), that beta's Dex answers discovery with the issuer the SPA
    is given, and the SPA; then `tools/cli-scenarios.sh` installs `wkvm` from beta and runs its scenarios with
-   `BETA_TOKEN` (never `WKVM_SCENARIO_MAY_PRESS`). Beside it, `firmware-emu` (`tools/firmware-emu.py`, Firmware
-   above; skipped when it passed before on the same images, emulator and harness; it fails while the config's
-   `firmwareEmu.linkHost` is unset), and only once both passed, `beta-device`
+   `PIPELINE_TOKEN_BETA` (never `WKVM_SCENARIO_MAY_PRESS`). Beside it, `firmware-emu` (`tools/firmware-emu.py`, Firmware
+   above; skipped when it passed before on the same images, emulator and harness; it fails while beta answers its
+   setup with no usable link host, that is while beta's `Devices:LinkHost` is unset), and only once both passed, `beta-device`
    (`.pipelines/devices.ts`: beta's devices, the virtual XIAO first, updated, held, checked, then confirmed or
-   rejected; the virtual XIAO's transfers and presses; skipped while `betaDevices` is unset).
+   rejected; the virtual XIAO's transfers and presses; skipped while `devices.beta` is unset).
 3. `deploy-prod` (`apps`) → `prod-test`: read-only smoke test (`/health`, `/api/auth-config`,
    the SPA, the `wkvm` install scripts and download, and an anonymous read and write of the switch API and an
    anonymous `/device/link` answering 401). Then `prod-devices` (`.pipelines/devices.ts`; skipped while
-   `prodDevices` is unset): every update there restarts a switch's XIAO. With the config's `buttonListener` set,
+   `devices.prod` is unset): every update there restarts a switch's XIAO. With the config's `buttonListener` set,
    `deploy-prod` also deploys the button listener (`templates/button-listener.yaml`, `files/button-listener/`):
    on the host network of `buttonListener.node`, whose Bluetooth hears the button box, with NET_RAW and NET_ADMIN
    only, its last counter on its own volume (`minCounter` puts a floor under it when the listener moves), switching
@@ -415,8 +415,9 @@ A pull request gets `ci` (`.pipelines/ci.ts`): `source`, then `firmware-build` �
 `firmware-test`, deploying nothing; its result is the pull request's `olve/ci` status.
 
 Any failure stops the run before prod; `deployTo=beta` stops after beta. Secrets are by name only
-(`GITHUB_TOKEN`, `SSH_PRIVATE_KEY`, `BETA_TOKEN`, `DEX_GITHUB_SECRET_BETA`, `DEX_GITHUB_SECRET_PROD`,
-`PROD_DEVICE_TOKEN`, `BUTTON_BOX_KEY`, `BUTTON_LISTENER_TOKEN`, set with `pl secret set`). The pipeline
+(`GITHUB_TOKEN`, `SSH_PRIVATE_KEY`, `PIPELINE_TOKEN_BETA`, `PIPELINE_TOKEN_PROD`,
+`DEX_GITHUB_OAUTH_CLIENT_SECRET_BETA`, `DEX_GITHUB_OAUTH_CLIENT_SECRET_PROD`, `BUTTON_BOX_KEY`, `BUTTON_LISTENER_TOKEN`,
+set with `pl secret set`). The pipeline
 pins the SDK to an exact version, with no lockfile; Renovate moves the pin.
 
 ### Pull requests and Renovate
@@ -443,16 +444,16 @@ A fresh deploy needs, per namespace:
 - **A route.** The chart has no Ingress: add the app to `Olve.Homelab`'s `values-{beta,prod}.yaml`
   `apps:` list (host `kvm-private.ovea.pro` in prod, `kvm-beta.ovea.pro` in beta; external-dns target `100.100.117.17`). The pipeline's
   checks use the in-cluster Service, so they don't need it.
-- **Sign-in.** The pipeline's `auth` config (per target: `target.<stage>.auth`), the same shape as
+- **Sign-in.** Each target's `auth` config (`target.<stage>.auth`, complete per stage), the same shape as
   Olve.Pipelines': `mode: dex`, `issuer: https://<host>/dex`, and `allow` (the chart refuses dex without
   one, since GitHub lets anyone sign in). The chart then runs Dex beside the app, which needs:
   - a GitHub OAuth app per stage with callback URL `https://<host>/dex/callback`: its Client ID in the
-    `dexBeta` / `dexProd` config (`clientId`, and `clientSecret: { secret: DEX_GITHUB_SECRET_BETA }` /
-    `_PROD`), its client secret as that pipeline secret. The chart renders the Secret Dex reads; each
+    `dex.<stage>.githubOAuthApp` config (`clientId`, and
+    `clientSecret: { secret: DEX_GITHUB_OAUTH_CLIENT_SECRET_BETA }` / `_PROD`), its client secret as that pipeline secret. The chart renders the Secret Dex reads; each
     deploy reads only its own stage's;
   - a `/dex` route on the app's host in `Olve.Homelab`, to the `olve-webkvm-dex` Service, port 5556.
-  `bundled: false` uses an existing Dex at `issuer` instead, and needs neither (leave `dexBeta` / `dexProd`
-  and the two `DEX_GITHUB_SECRET_*` secrets unset): that Dex must list
+  `bundled: false` uses an existing Dex at `issuer` instead, and needs neither (leave `dex` and the two
+  `DEX_GITHUB_OAUTH_CLIENT_SECRET_*` secrets unset): that Dex must list
   `clientId` (default `olve-webkvm`) as a public static client with `https://<host>/callback` as a
   redirect URI, and load GitHub groups if `allow.orgs` is set. beta-test then checks discovery at `issuer`.
 - **The device link's LAN host.** Devices reach the service on the LAN, not over Tailscale: an Olve.Homelab `apps`
@@ -468,9 +469,11 @@ A fresh deploy needs, per namespace:
   optional: without it the pod starts and ESPHome switches stay unavailable; device switches don't need it. The switches themselves are added through the API on each instance; the cluster resolves
   no mDNS, so give each an `address` the pod can reach. Beta and prod reach the same XIAOs; neither ever
   presses one by itself, and the API tests press only switches they created, never on a deployment.
-- **Beta's machine token.** A random `olve-webkvm_<hex>` as the `BETA_TOKEN` secret, and
-  `betaTest: { token: { secret: BETA_TOKEN } }` in the config: deploy-beta sets beta's
-  `Auth:Tokens:beta-test` to its sha256, so the token lives only in the secret. Per instance, never
+- **The pipeline's machine token.** A random `olve-webkvm_<hex>` per stage as the `PIPELINE_TOKEN_BETA` and
+  `PIPELINE_TOKEN_PROD` secrets, and `pipelineToken: { beta: { secret: PIPELINE_TOKEN_BETA }, prod: { secret:
+  PIPELINE_TOKEN_PROD } }` in the config: each deploy sets its stage's `Auth:Tokens:pipeline` to its sha256, so the
+  token lives only in the secret. beta-test, firmware-emu, beta-device and the virtual XIAO use beta's; prod-devices
+  uses prod's. Per instance, never
   in the repo: a generated service would otherwise accept the template's token.
 
 ## Versioning

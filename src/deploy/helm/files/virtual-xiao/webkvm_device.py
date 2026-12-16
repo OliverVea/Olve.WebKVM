@@ -176,7 +176,7 @@ def point(key):
 
 
 def set_up(api, link_url, key, old_version, name=None, reads_state=False):
-    """A device switch set up from the host: (switch id, device id, credential)."""
+    """A device switch set up from the host: (switch id, device id, credential, the link host the service answered)."""
     _, issued = api.call("POST", "/api/device-setups",
                          {"key": key, "name": name or f"emulated {key}", "inputCount": 4, "readsState": reads_state})
     ws = WebSocket(link_url, {"Authorization": f"Setup {issued['setupCode']}"}, "webkvm-device.1")
@@ -225,7 +225,7 @@ def set_up(api, link_url, key, old_version, name=None, reads_state=False):
     confirmer.join()
     ws.close()
     _, setup = api.call("GET", f"/api/device-setups/{issued['id']}")
-    return setup["switchId"], msg["deviceId"], credential
+    return setup["switchId"], msg["deviceId"], credential, issued.get("linkHost") or ""
 
 
 # --- Flash -----------------------------------------------------------------------------------------------------------

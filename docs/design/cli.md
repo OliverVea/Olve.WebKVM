@@ -122,8 +122,8 @@ wkvm device reject-update <switch>          # drop it: the device restarts into 
   This is a feature for the template too: offer it upstream (template parity).
 - **Machines (agents, scripts, the pipeline):** `WKVM_TOKEN` or `--token` takes a machine token `olve-webkvm_…`.
   Its sha256 sits in `Auth:Tokens:<name>` per instance, as it does for `vr` (`pl` has no machine tokens). The owner
-  makes and sets each token, and its value never enters the repo or a transcript. beta-test already has one
-  (`BETA_TOKEN`).
+  makes and sets each token, and its value never enters the repo or a transcript. The pipeline already has one
+  per stage (`PIPELINE_TOKEN_BETA`, `PIPELINE_TOKEN_PROD`).
 - A profile's token is sent only to the server it logged in to (as in `pl`). An `--api-url` for another server
   needs `--token`.
 
@@ -207,7 +207,7 @@ As `vr` does it (not `pl`'s GitHub releases):
   them with a machine token; without a URL they skip.
   - `tools/api-image.sh` runs them against the image on the InMemory driver, where presses are allowed: there
     `wkvm switch --wait` is checked end to end.
-  - `beta-test` runs them against beta with `BETA_TOKEN`, under CONTRIBUTING's rules: only `apitest-` switches
+  - `beta-test` runs them against beta with `PIPELINE_TOKEN_BETA`, under CONTRIBUTING's rules: only `apitest-` switches
     with `.invalid` addresses, or fake devices, and never `API_MAY_PRESS`. On beta, switching is checked through
     its 503 `xiao-unreachable` path, and device setup through a fake device.
   - `prod-test` checks the download and the install scripts, read-only.
