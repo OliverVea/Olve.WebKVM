@@ -81,17 +81,30 @@ let app = pipeline({
   input: M.DeployRequest,
 })
   .onPush((e) => ({ repo: e.repository.full_name, sha: e.after, deployTo: 'prod' }))
-  .stage([source, (from) => ({ repo: from.input.repo, sha: from.input.sha })])
-  .stage(firmwareBuild, test, imageTest, firmwareTest)
+  .stage({ systemName: 'source', displayName: 'Source' }, [
+    source,
+    (from) => ({ repo: from.input.repo, sha: from.input.sha }),
+  ])
+  .stage(
+    { systemName: 'checks', displayName: 'Firmware and checks' },
+    firmwareBuild,
+    test,
+    imageTest,
+    firmwareTest,
+  )
   // Two steps make a Source: source, and firmware-build (the same tree with the firmware in it). The image is built
   // from the second, so it ships the firmware; the deploys and tests take the first.
-  .stage([build, (from) => ({ source: from['firmware-build'] })])
+  .stage({ systemName: 'build', displayName: 'Build' }, [
+    build,
+    (from) => ({ source: from['firmware-build'] }),
+  ])
   .select(TARGET.beta, {
     ssh: (p, beta) =>
-      p.stage([
+      p.stage({ systemName: 'beta', displayName: 'Beta' }, [
         steps.helmDeployOverSsh({
           ...deployBeta(beta),
           name: 'deploy-beta',
+          env: 'beta',
           description: describeDeploy('beta'),
           target: beta,
           sshKey: SSH_PRIVATE_KEY,
@@ -99,17 +112,18 @@ let app = pipeline({
         (from) => ({ source: from.source, image: from.build }),
       ]),
     inCluster: (p, beta) =>
-      p.stage([
+      p.stage({ systemName: 'beta', displayName: 'Beta' }, [
         steps.helmDeployInCluster({
           ...deployBeta(beta),
           name: 'deploy-beta',
+          env: 'beta',
           description: describeDeploy('beta'),
           target: beta,
         }),
         (from) => ({ source: from.source, image: from.build }),
       ]),
   })
-  .stage([
+  .stage({ systemName: 'beta-test', displayName: 'Beta tests' }, [
     betaTest,
     (from) => ({
       source: from.source,
@@ -118,11 +132,11 @@ let app = pipeline({
     }),
   ])
   // The emulated device first, then beta's real one: it gets the firmware only after its OTA passed in the emulator.
-  .stage([
+  .stage({ systemName: 'firmware-emu', displayName: 'Firmware emulator' }, [
     firmwareEmu,
     (from) => ({ firmware: from['firmware-build'], release: from['deploy-beta'] }),
   ])
-  .stage([
+  .stage({ systemName: 'beta-devices', displayName: 'Beta devices' }, [
     betaDevice,
     (from) => ({ firmware: from['firmware-build'], release: from['deploy-beta'] }),
   ])
@@ -130,10 +144,11 @@ let app = pipeline({
     p
       .select(TARGET.prod, {
         ssh: (q, prod) =>
-          q.stage([
+          q.stage({ systemName: 'prod', displayName: 'Production' }, [
             steps.helmDeployOverSsh({
               ...deployProd(prod),
               name: 'deploy-prod',
+              env: 'prod',
               description: describeDeploy('prod'),
               target: prod,
               sshKey: SSH_PRIVATE_KEY,
@@ -141,18 +156,22 @@ let app = pipeline({
             (from) => ({ source: from.source, image: from.build }),
           ]),
         inCluster: (q, prod) =>
-          q.stage([
+          q.stage({ systemName: 'prod', displayName: 'Production' }, [
             steps.helmDeployInCluster({
               ...deployProd(prod),
               name: 'deploy-prod',
+              env: 'prod',
               description: describeDeploy('prod'),
               target: prod,
             }),
             (from) => ({ source: from.source, image: from.build }),
           ]),
       })
-      .stage([prodTest, (from) => ({ release: from['deploy-prod'] })])
-      .stage([
+      .stage({ systemName: 'prod-test', displayName: 'Production smoke test' }, [
+        prodTest,
+        (from) => ({ release: from['deploy-prod'] }),
+      ])
+      .stage({ systemName: 'prod-devices', displayName: 'Production devices' }, [
         prodDevices,
         (from) => ({ firmware: from['firmware-build'], release: from['deploy-prod'] }),
       ]),
