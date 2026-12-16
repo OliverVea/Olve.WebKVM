@@ -422,8 +422,8 @@ pins the SDK to an exact version, with no lockfile; Renovate moves the pin.
   Only what it can't look up is left out: images by `latest`, by no tag or by a hash, and the Rust
   nightly in `firmware/rust-toolchain.toml` (no datasource), which moves by hand.
 - **Auto-merge.** Renovate merges its own pull request (squash) on a later run once every check is
-  green, majors included, except Dex: its pull request is merged by a person, since no check refreshes
-  a token (dexidp/dex#5017). It merges itself rather than through GitHub auto-merge, which private repos
+  green, majors included. Dex too, in its own pull request: the chart's bundled Dex isn't deployed here
+  (sign-in goes through the central Dex). It merges itself rather than through GitHub auto-merge, which private repos
   on the current plan can't use. A pull request with a red check stays open: that is a blocker to fix,
   never a reason to hold the update in `renovate.json`.
 
