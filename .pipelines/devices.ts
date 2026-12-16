@@ -397,7 +397,6 @@ export async function updateDevice(
 export const betaDevice = implement(
   step({
     name: 'beta-device',
-    env: 'beta-devices',
     description:
       "Updates beta's device switches (betaDevices.units: the virtual XIAO, then the real test XIAO) in order to the shipped firmware, held on trial: checks the version, the app and bootloader SHA-256, the lowest free heap and the reset reason, then confirms it, or rejects it and fails, leaving the rest. Before that, `transfers` held updates rejected back, with no crash allowed; on a unit with `kvm`, every input pressed and read back on JP1 and the serial log. Skipped while betaDevices is unset.",
     image: 'alpine:3.22',
@@ -441,7 +440,6 @@ export const betaDevice = implement(
 export const prodDevices = implement(
   step({
     name: 'prod-devices',
-    env: 'prod-devices',
     description:
       "Updates prod's device switches (prodDevices.units) in order, canary first and never the USB switch first: each held on trial, checked as beta-device does plus the input across the restart and JP1 against the serial log, then confirmed; the first failure is rejected and stops the rest. Skipped while prodDevices is unset.",
     image: 'alpine:3.22',

@@ -104,7 +104,6 @@ let app = pipeline({
         steps.helmDeployOverSsh({
           ...deployBeta(beta),
           name: 'deploy-beta',
-          env: 'beta',
           description: describeDeploy('beta'),
           target: beta,
           sshKey: SSH_PRIVATE_KEY,
@@ -116,7 +115,6 @@ let app = pipeline({
         steps.helmDeployInCluster({
           ...deployBeta(beta),
           name: 'deploy-beta',
-          env: 'beta',
           description: describeDeploy('beta'),
           target: beta,
         }),
@@ -148,7 +146,6 @@ let app = pipeline({
             steps.helmDeployOverSsh({
               ...deployProd(prod),
               name: 'deploy-prod',
-              env: 'prod',
               description: describeDeploy('prod'),
               target: prod,
               sshKey: SSH_PRIVATE_KEY,
@@ -160,7 +157,6 @@ let app = pipeline({
             steps.helmDeployInCluster({
               ...deployProd(prod),
               name: 'deploy-prod',
-              env: 'prod',
               description: describeDeploy('prod'),
               target: prod,
             }),
