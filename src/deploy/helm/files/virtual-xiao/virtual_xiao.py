@@ -17,7 +17,7 @@ A panic on the console is logged with its dump; WebKVM sees it as the next boot'
 
 Settings, from the environment (the chart's virtualXiao values):
   WEBKVM_API       WebKVM's base URL, e.g. http://olve-webkvm (the setup's WebSocket is ws://<that>/device/link)
-  WEBKVM_TOKEN     a machine token of that WebKVM (beta-test's)
+  WEBKVM_TOKEN     a machine token of that WebKVM (the pipeline's)
   LINK_HOST        the host the firmware dials for the device link (wss), e.g. kvm-link-beta.ovea.pro
   KEY              the switch's key, e.g. virtual-xiao
   SEED_FIRMWARE    the registry tag the first image comes from, e.g. 0.1.0-6cc5015cf1ec
@@ -117,7 +117,7 @@ def setup(api, key, version):
             log("removing the old switch", key, sw["id"])
             api.call("DELETE", f"/api/switches/{sw['id']}", ok=(200, 204, 404))
     link_url = re.sub(r"^http", "ws", api.base) + "/device/link"
-    switch_id, device_id, credential = set_up(api, link_url, key, version, name="virtual XIAO", reads_state=True)
+    switch_id, device_id, credential, _ = set_up(api, link_url, key, version, name="virtual XIAO", reads_state=True)
     log("set up", key, switch_id)
     work = DATA / "work"
     work.mkdir(exist_ok=True)
