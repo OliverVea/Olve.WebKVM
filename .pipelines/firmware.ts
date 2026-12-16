@@ -8,7 +8,7 @@ import {
   step,
   type Ctx,
 } from '@olivervea/pipelines';
-import { BETA_TOKEN, FIRMWARE_EMU, IMAGE } from './config';
+import { IMAGE, PIPELINE_TOKEN_BETA } from './config';
 import { FIRMWARE_BUILDER_IMAGE, installBun } from './lib/toolchain';
 
 const OCI_MANIFEST = 'application/vnd.oci.image.manifest.v1+json';
@@ -251,18 +251,19 @@ async function emuKey(tree: string): Promise<string> {
  * The release image's OTA and rollback on esp-emu against beta (tools/firmware-emu.py): a device set up with
  * beta's machine token boots the `-next` image, and beta updates it to the image it ships, with resets standing in
  * for power cuts mid-download, after the boot slot is set, during the trial and after the confirm; otadata is read
- * back after each. Skipped when it passed before on the same images, emulator and harness (`emuKey`). Fails while
- * `firmwareEmu.linkHost` is unset: beta-device runs only after this step passed or was skipped that way.
+ * back after each. Skipped when it passed before on the same images, emulator and harness (`emuKey`). The device dials
+ * the link host beta answers the setup with; it fails while that is empty or the Service host it called (beta's
+ * Devices:LinkHost unset): beta-device runs only after this step passed or was skipped that way.
  */
 export const firmwareEmu = implement(
   step({
     name: 'firmware-emu',
     description:
-      "Runs the release firmware on esp-emu against beta (tools/firmware-emu.py): an emulated device on the -next image is updated by beta to the shipped one, with resets mid-download, after the boot slot is set, during the trial and after the confirm, otadata read back after each; and a held update's reported app and bootloader hashes. Skipped when it passed before on the same release and -next images, esp-emu and harness (a marker in the firmware registry). Fails while firmwareEmu.linkHost is unset: beta-device runs only after it passed.",
+      "Runs the release firmware on esp-emu against beta (tools/firmware-emu.py): an emulated device on the -next image is updated by beta to the shipped one, with resets mid-download, after the boot slot is set, during the trial and after the confirm, otadata read back after each; and a held update's reported app and bootloader hashes. Skipped when it passed before on the same release and -next images, esp-emu and harness (a marker in the firmware registry). The device dials the link host beta answers its setup with; fails while that is empty or the in-cluster host it called (Devices:LinkHost unset): beta-device runs only after it passed.",
     image: FIRMWARE_BUILDER_IMAGE,
     input: { firmware: Source, release: HelmRelease },
-    secrets: [BETA_TOKEN],
-    config: [FIRMWARE_EMU, IMAGE],
+    secrets: [PIPELINE_TOKEN_BETA],
+    config: [IMAGE],
     timeoutSeconds: 1800,
   }),
   async ({ firmware, release }, ctx) => {
@@ -276,12 +277,6 @@ export const firmwareEmu = implement(
     if (await passed.exists())
       return ctx.skip(
         `passed before on the same release and -next images, esp-emu and harness (emu-passed-${key})`,
-      );
-    const linkHost = ctx.config.firmwareEmu?.linkHost;
-    // A failure, not a skip: a skipped step would let the run on to beta-device and prod with the OTA never emulated.
-    if (!linkHost)
-      throw new Error(
-        'firmwareEmu.linkHost is unset: the emulated OTA must pass before beta-device',
       );
     const manifest = await ctx.readJson<{ version: string }>(
       `${tree}/firmware/dist/firmware.json`,
@@ -298,8 +293,12 @@ tar -xzf emu.tar.gz`,
     await ctx.sh(`cp ${dist}/bootloader.bin ${dist}/partition-table.bin ${dist}/next/`);
     const url = release.url ?? serviceUrl(release);
     await ctx.sh(
-      `export IDF_PATH_FORCE=1 && . "$IDF_PATH/export.sh" 1>&2 && python tools/firmware-emu.py --emu ${emu}/${EMULATOR.binary} --api ${url} --link-host ${linkHost} --old firmware/dist/next --new-dir firmware/dist --new-version '${manifest.version}' --token-env BETA_TOKEN --work ${ctx.tmpDir}/work 1>&2`,
-      { cwd: tree, env: { BETA_TOKEN: ctx.secrets.BETA_TOKEN }, idleTimeoutSeconds: 600 },
+      `export IDF_PATH_FORCE=1 && . "$IDF_PATH/export.sh" 1>&2 && python tools/firmware-emu.py --emu ${emu}/${EMULATOR.binary} --api ${url} --old firmware/dist/next --new-dir firmware/dist --new-version '${manifest.version}' --token-env PIPELINE_TOKEN_BETA --work ${ctx.tmpDir}/work 1>&2`,
+      {
+        cwd: tree,
+        env: { PIPELINE_TOKEN_BETA: ctx.secrets.PIPELINE_TOKEN_BETA },
+        idleTimeoutSeconds: 600,
+      },
     );
     ctx.log('emulated OTA cases passed', { version: manifest.version });
     await passed.push(

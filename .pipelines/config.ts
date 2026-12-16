@@ -15,16 +15,20 @@ export const SSH_PRIVATE_KEY = secret(
   'SSH_PRIVATE_KEY',
   'SSH key for ssh deploy targets: pulling the image and running helm on the host.',
 );
-export const BETA_TOKEN = secret(
-  'BETA_TOKEN',
-  'Machine token of beta (its Auth:Tokens:beta-test): beta-test runs the API tests with it.',
+export const PIPELINE_TOKEN_BETA = secret(
+  'PIPELINE_TOKEN_BETA',
+  "The pipeline's own machine token on beta (its Auth:Tokens:pipeline): beta-test, firmware-emu and beta-device sign in to beta with it.",
 );
-export const DEX_GITHUB_SECRET_BETA = secret(
-  'DEX_GITHUB_SECRET_BETA',
+export const PIPELINE_TOKEN_PROD = secret(
+  'PIPELINE_TOKEN_PROD',
+  "The pipeline's own machine token on prod (its Auth:Tokens:pipeline): prod-devices updates prod's devices with it.",
+);
+export const DEX_GITHUB_OAUTH_CLIENT_SECRET_BETA = secret(
+  'DEX_GITHUB_OAUTH_CLIENT_SECRET_BETA',
   "Client secret of beta's GitHub OAuth app, which beta's bundled Dex signs users in through.",
 );
-export const DEX_GITHUB_SECRET_PROD = secret(
-  'DEX_GITHUB_SECRET_PROD',
+export const DEX_GITHUB_OAUTH_CLIENT_SECRET_PROD = secret(
+  'DEX_GITHUB_OAUTH_CLIENT_SECRET_PROD',
   "Client secret of prod's GitHub OAuth app, which prod's bundled Dex signs users in through.",
 );
 
@@ -35,7 +39,7 @@ export const IMAGE = config(
     repository: z
       .string()
       .describe('Registry repository, e.g. registry.example.com/olve-webkvm.'),
-    registryMap: z
+    baseImageMirrors: z
       .record(z.string(), z.string())
       .optional()
       .describe(
@@ -44,7 +48,8 @@ export const IMAGE = config(
   }),
 );
 
-// The same shape as Olve.Pipelines' own `auth`: the chart maps it onto Auth__* (src/deploy/helm/values.yaml).
+// The same shape as Olve.Pipelines' own `auth`, complete per target (target.<stage>.auth): the chart maps it onto
+// Auth__* (src/deploy/helm/values.yaml).
 const Auth = z.discriminatedUnion('mode', [
   z.object({
     mode: z
@@ -91,142 +96,134 @@ const Auth = z.discriminatedUnion('mode', [
   }),
 ]);
 
-// The bundled Dex's GitHub OAuth app per stage (callback URL <issuer>/callback). The chart renders its
-// Secret; one entry per stage, so each deploy reads only its own stage's secret.
-const dexGitHub = <const N extends string>(stage: string, clientSecret: Secret<N>) =>
-  config(
-    `dex${stage}`,
-    `The GitHub OAuth app ${stage.toLowerCase()}'s bundled Dex signs users in through; unset with an existing Dex (auth.bundled: false).`,
-    z
-      .object({
-        clientId: z.string().describe("The GitHub OAuth app's Client ID."),
-        clientSecret: secretRef(clientSecret),
-      })
-      // null, not undefined, when unset: an undefined entry isn't delivered to the deploy step, which
-      // then fails resolving `dex.github`; null reaches the chart as its own default (no GitHub app).
-      .nullable()
-      .default(null),
-  );
-export const DEX_BETA = dexGitHub('Beta', DEX_GITHUB_SECRET_BETA);
-export const DEX_PROD = dexGitHub('Prod', DEX_GITHUB_SECRET_PROD);
-
-// beta-test's machine token, from the BETA_TOKEN secret: deploy-beta passes it to the chart, which sets
-// Auth:Tokens:beta-test to its sha256. null = unset (then target.beta.set may give the hash itself).
-export const BETA_TEST = config(
-  'betaTest',
-  "beta-test's machine token on beta: `token: { secret: BETA_TOKEN }`; deploy-beta sets the hash.",
+// The bundled Dex per stage: its GitHub OAuth app (callback URL <issuer>/callback), whose Secret the chart renders.
+// Each deploy references only its own stage's, so it reads only that stage's secret.
+const githubOAuthApp = <const N extends string>(clientSecret: Secret<N>) =>
   z
-    .object({ token: secretRef(BETA_TOKEN) })
-    // null, not undefined, when unset: an undefined entry isn't delivered to the deploy step.
+    .object({
+      clientId: z.string().describe("The GitHub OAuth app's Client ID."),
+      clientSecret: secretRef(clientSecret),
+    })
+    // null, not undefined, when unset: null reaches the chart as its own default (no GitHub OAuth app).
     .nullable()
-    .default(null),
+    .default(null)
+    .describe('Unset with an existing Dex (auth.bundled: false).');
+export const DEX = config(
+  'dex',
+  'The bundled Dex per stage: `beta: { githubOAuthApp: { clientId, clientSecret: { secret: DEX_GITHUB_OAUTH_CLIENT_SECRET_BETA } } }`.',
+  z
+    .object({
+      beta: z
+        .object({ githubOAuthApp: githubOAuthApp(DEX_GITHUB_OAUTH_CLIENT_SECRET_BETA) })
+        .prefault({}),
+      prod: z
+        .object({ githubOAuthApp: githubOAuthApp(DEX_GITHUB_OAUTH_CLIENT_SECRET_PROD) })
+        .prefault({}),
+    })
+    // An entry, not undefined, when unset: an undefined entry isn't delivered to the deploy steps.
+    .prefault({}),
 );
 
-export const FIRMWARE_EMU = config(
-  'firmwareEmu',
-  "firmware-emu's emulated device on beta: the host it dials for beta's device link (wss), reachable from a step pod; unset = the step fails, and with it the run.",
+// The pipeline's own machine token per stage, from its secret: each deploy passes its stage's to the chart, which
+// sets Auth:Tokens:pipeline to its sha256. null = no token on that stage.
+export const PIPELINE_TOKEN = config(
+  'pipelineToken',
+  "The pipeline's own machine token per stage: `beta: { secret: PIPELINE_TOKEN_BETA }`; each deploy sets its hash.",
   z
-    .object({ linkHost: z.string().describe('e.g. kvm-link-beta.example.com') })
-    .nullable()
-    .default(null),
+    .object({
+      beta: secretRef(PIPELINE_TOKEN_BETA).nullable().default(null),
+      prod: secretRef(PIPELINE_TOKEN_PROD).nullable().default(null),
+    })
+    // An entry, not undefined, when unset: an undefined entry isn't delivered to the deploy steps.
+    .prefault({}),
 );
 
 const Sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
 
-export const BETA_DEVICES = config(
-  'betaDevices',
-  "beta-device: beta's device switches it updates over Wi-Fi, in order (it signs in with betaTest's token); a failure stops the rest. Unset = skipped.",
+const BetaDevices = z
+  .object({
+    units: z
+      .array(
+        z.object({
+          switch: z.string().describe("The device switch's key on beta."),
+          bootloaders: z
+            .array(Sha256Hex)
+            .default([])
+            .describe('Bootloader SHA-256s it may run; empty = reported, not checked.'),
+          minFreeHeapBytes: z
+            .number()
+            .int()
+            .default(32768)
+            .describe(
+              'The lowest free heap since boot it may report on trial (the firmware warns under 16 KB).',
+            ),
+          transfers: z
+            .number()
+            .int()
+            .default(0)
+            .describe(
+              'When the firmware changed: held updates to the trial, each timed and rejected back, before the one it keeps; a crash (a boot after a panic or watchdog reset) or a transfer that fails fails the step.',
+            ),
+          kvm: z
+            .boolean()
+            .default(false)
+            .describe(
+              'It is on a KVM (the virtual XIAO: the KVM twin): the input across the restart and JP1 against the serial log are checked, and every input is pressed through WebKVM on every run.',
+            ),
+        }),
+      )
+      .describe('Device switch keys and what to check on each, in order.'),
+  })
+  .nullable()
+  .default(null)
+  .describe(
+    "beta-device: beta's device switches it updates over Wi-Fi, in order; a failure stops the rest. Unset = skipped.",
+  );
+
+const ProdDevices = z
+  .object({
+    units: z
+      .array(z.string())
+      // At least one, checked in the refine below: the service doesn't support minItems in a config schema.
+      .describe(
+        'Device switch keys, in order: the first is the canary; a failure stops the rest.',
+      ),
+    usbSwitch: z.string().describe("The USB switch's key: it is never the canary."),
+    bootloaders: z
+      .record(z.string(), z.array(Sha256Hex))
+      .default({})
+      .describe(
+        "Each unit's allowed bootloader SHA-256s; a unit without an entry is reported, not checked.",
+      ),
+    minFreeHeapBytes: z.number().int().default(32768),
+  })
+  .refine((p) => p.units.length > 0, { message: 'units needs at least one switch' })
+  .refine((p) => p.units[0] !== p.usbSwitch, {
+    message: 'the USB switch is never the canary',
+  })
+  .nullable()
+  .default(null)
+  .describe(
+    "prod-devices: prod's device switches it updates over Wi-Fi, in order. Unset = skipped.",
+  );
+
+export const DEVICES = config(
+  'devices',
+  "The device switches beta-device (`beta`) and prod-devices (`prod`) update, each signed in with its stage's pipeline token.",
   z
-    .object({
-      units: z
-        .array(
-          z.object({
-            switch: z.string().describe("The device switch's key on beta."),
-            bootloaders: z
-              .array(Sha256Hex)
-              .default([])
-              .describe('Bootloader SHA-256s it may run; empty = reported, not checked.'),
-            minFreeHeapBytes: z
-              .number()
-              .int()
-              .default(32768)
-              .describe(
-                'The lowest free heap since boot it may report on trial (the firmware warns under 16 KB).',
-              ),
-            transfers: z
-              .number()
-              .int()
-              .default(0)
-              .describe(
-                'When the firmware changed: held updates to the trial, each timed and rejected back, before the one it keeps; a crash (a boot after a panic or watchdog reset) or a transfer that fails fails the step.',
-              ),
-            kvm: z
-              .boolean()
-              .default(false)
-              .describe(
-                'It is on a KVM (the virtual XIAO: the KVM twin): the input across the restart and JP1 against the serial log are checked, and every input is pressed through WebKVM on every run.',
-              ),
-          }),
-        )
-        .describe('Device switch keys and what to check on each, in order.'),
-    })
-    .nullable()
-    .default(null),
+    .object({ beta: BetaDevices, prod: ProdDevices })
+    // An entry, not undefined, when unset: an undefined entry isn't delivered to the steps.
+    .prefault({}),
 );
 
-export const PROD_DEVICE_TOKEN = secret(
-  'PROD_DEVICE_TOKEN',
-  "Machine token of prod (its Auth:Tokens:device-rollout): prod-devices updates prod's devices with it.",
-);
-
-export const DEVICE_ROLLOUT = config(
-  'deviceRollout',
-  "prod-devices' machine token on prod: `token: { secret: PROD_DEVICE_TOKEN }`; deploy-prod sets the hash (Auth:Tokens:device-rollout). Set apart from prodDevices, so the token can be on prod while no device is updated.",
-  z
-    .object({ token: secretRef(PROD_DEVICE_TOKEN) })
-    // null, not undefined, when unset: an undefined entry isn't delivered to the deploy step.
-    .nullable()
-    .default(null),
-);
-
-export const PROD_DEVICES = config(
-  'prodDevices',
-  "prod-devices: prod's device switches it updates over Wi-Fi, in order (it signs in with deviceRollout's token). Unset = skipped.",
-  z
-    .object({
-      units: z
-        .array(z.string())
-        // At least one, checked in the refine below: the service doesn't support minItems in a config schema.
-        .describe(
-          'Device switch keys, in order: the first is the canary; a failure stops the rest.',
-        ),
-      usbSwitch: z.string().describe("The USB switch's key: it is never the canary."),
-      bootloaders: z
-        .record(z.string(), z.array(Sha256Hex))
-        .default({})
-        .describe(
-          "Each unit's allowed bootloader SHA-256s; a unit without an entry is reported, not checked.",
-        ),
-      minFreeHeapBytes: z.number().int().default(32768),
-    })
-    .refine((p) => p.units.length > 0, { message: 'units needs at least one switch' })
-    .refine((p) => p.units[0] !== p.usbSwitch, {
-      message: 'the USB switch is never the canary',
-    })
-    .nullable()
-    .default(null),
-);
-
-export const AUTH = config('auth', 'How users sign in to the deployed service.', Auth);
-
-const stageOverrides = {
-  auth: Auth.optional().describe('Replaces `auth` for this target.'),
+const stage = {
+  auth: Auth.describe('How users sign in to this stage.'),
 };
 export const TARGET = config(
   'target',
-  'Where beta and prod are deployed: inCluster or ssh.',
+  'Where beta and prod are deployed (inCluster or ssh), and how users sign in to each.',
   z.object({
-    beta: helmTarget({ release: 'olve-webkvm' }, stageOverrides),
-    prod: helmTarget({ release: 'olve-webkvm' }, stageOverrides),
+    beta: helmTarget({ release: 'olve-webkvm' }, stage),
+    prod: helmTarget({ release: 'olve-webkvm' }, stage),
   }),
 );

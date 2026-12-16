@@ -20,12 +20,13 @@ on the console (Guru Meditation) fails the run at once, with the register dump: 
 image, and a case would otherwise see only that. The downloads case counts its panics instead and goes on, so it
 gives a rate, then fails if there was any.
 
-Usage: firmware-emu.py --emu <esp-emu> --api <http(s)://webkvm> --link-host <host[:port]> --old <dir> --new-version <v>
+Usage: firmware-emu.py --emu <esp-emu> --api <http(s)://webkvm> [--link-host <host[:port]>] --old <dir> --new-version <v>
        [--token-env NAME] [--cases download,set-boot,trial,held,downloads,confirmed] [--downloads N] [--work <dir>]
 
 <dir> holds an image build: firmware.bin plus bootloader.bin and partition-table.bin. The WebKVM must ship
 --new-version and reach the emulator's network: --link-host is what the device dials (the emulator's gateway,
-10.0.2.1, is the host's 127.0.0.1). A token, if any, comes from the environment, never the command line.
+10.0.2.1, is the host's 127.0.0.1). Without it, the link host WebKVM answers POST /api/device-setups with, which must
+be its Devices:LinkHost: empty or the --api host (what it answers while that is unset) fails the run. A token, if any, comes from the environment, never the command line.
 """
 
 import argparse
@@ -40,6 +41,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
+from urllib.parse import urlparse
 
 # The WebKVM side of an emulated XIAO, shared with the virtual XIAO on beta (src/deploy/helm/files/virtual-xiao).
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src/deploy/helm/files/virtual-xiao"))
@@ -305,7 +307,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--emu", required=True)
     p.add_argument("--api", required=True)
-    p.add_argument("--link-host", required=True)
+    p.add_argument("--link-host", help="what the device dials; default the link host WebKVM answers the setup with")
     p.add_argument("--link-url", help="where the host reaches the link for setup; default ws(s)://<api host>/device/link")
     p.add_argument("--old", required=True, type=Path)
     p.add_argument("--new-dir", type=Path, help="the build WebKVM ships, to check the app hash against")
@@ -323,10 +325,14 @@ def main():
     old_version = json.loads((args.old / "firmware.json").read_text())["version"]
     link_url = args.link_url or re.sub(r"^http", "ws", args.api.rstrip("/")) + "/device/link"
     key = f"emu-{uuid.uuid4().hex[:6]}"
-    switch_id, device_id, credential = set_up(api, link_url, key, old_version)
+    switch_id, device_id, credential, answered = set_up(api, link_url, key, old_version)
     log("set up", key, switch_id)
+    link_host = args.link_host or answered
+    if not args.link_host and urlparse("//" + answered).hostname in (None, urlparse(args.api).hostname):
+        api.call("DELETE", f"/api/switches/{switch_id}", ok=(200, 204, 404))
+        sys.exit(f"WebKVM answered the link host {answered!r}, which a device can't dial: set its Devices:LinkHost")
     idf_python = os.environ.get("IDF_PYTHON", sys.executable)
-    nvs = nvs_image(args.work, idf_python, args.link_host, device_id, credential)
+    nvs = nvs_image(args.work, idf_python, link_host, device_id, credential)
     flash = flash_image(args.work, args.old, nvs)
     nvs.unlink()
     emu = Emulator(args.emu, flash, args.work, args.control_port)
