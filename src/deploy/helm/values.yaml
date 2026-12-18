@@ -110,6 +110,32 @@ secrets:
 telemetry:
   exporter: none
 
+# The button listener (templates/button-listener.yaml, files/button-listener/): the host's Bluetooth hears the button
+# box and the listener switches through this release's API. Off unless boxAddress is set; the pipeline sets this
+# block on prod from its buttonListener config (node, hciDev, boxAddress, outputs, minCounter, key, token).
+buttonListener:
+  boxAddress: ""
+  node: ""
+  hciDev: 0
+  # Output slot ("1" to "4") -> switch key; a slot without one logs "no switch".
+  outputs: {}
+  # The lowest frame counter that may run, under the one the listener keeps on its volume.
+  minCounter: 0
+  # The box's AES-128 key (32 hex digits) and the listener's machine token, both in plain text; the chart renders
+  # them as a Secret.
+  key: ""
+  token: ""
+  image: "python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
+  persistence:
+    size: 16Mi
+    storageClass: ""
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 96Mi
+
 # The virtual XIAO (templates/virtual-xiao.yaml, files/virtual-xiao/): an emulated XIAO on esp-emu that stays set up
 # as the device switch `key`, its flash on a volume and a KVM twin on its pins, for beta's pipeline to update and press
 # on every push. Off here; values-beta.yaml turns it on. It sets its switch up with the machine token

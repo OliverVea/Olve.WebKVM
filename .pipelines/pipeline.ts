@@ -4,6 +4,9 @@ import {
   AUTH,
   BETA_TEST,
   BETA_TOKEN,
+  BUTTON_BOX_KEY,
+  BUTTON_LISTENER,
+  BUTTON_LISTENER_TOKEN,
   DEX_BETA,
   DEX_GITHUB_SECRET_BETA,
   DEX_GITHUB_SECRET_PROD,
@@ -49,16 +52,23 @@ const deployBeta = (target: { auth: ConfigRef }) => {
     secrets: [...base.secrets, BETA_TOKEN],
   } as const;
 };
-// Prod also gets prod-devices' machine token (deviceRollout.token), when set.
+// Prod also gets prod-devices' machine token (deviceRollout.token), and the button listener with its machine token
+// (buttonListener), each when set.
 const deployProd = (target: { auth: ConfigRef }) => {
   const base = deploy('prod', target);
   return {
     ...base,
     inlineValues: [
       ...base.inlineValues,
-      { machineTokens: { 'device-rollout': DEVICE_ROLLOUT.token } },
+      {
+        machineTokens: {
+          'device-rollout': DEVICE_ROLLOUT.token,
+          'button-listener': BUTTON_LISTENER.token,
+        },
+      },
+      { buttonListener: BUTTON_LISTENER },
     ],
-    secrets: [...base.secrets, PROD_DEVICE_TOKEN],
+    secrets: [...base.secrets, PROD_DEVICE_TOKEN, BUTTON_BOX_KEY, BUTTON_LISTENER_TOKEN],
   } as const;
 };
 const describeDeploy = (stage: string) =>

@@ -1,0 +1,140 @@
+{{- /*
+The button listener (files/button-listener/listener.py): the host's Bluetooth hears the button box, and the listener
+switches through this release's API with the machine token buttonListener.token. Rendered only with
+buttonListener.boxAddress (the pipeline sets buttonListener on prod). Bluetooth sockets exist only in the host's network
+namespace, so the pod runs on the host network, pinned to buttonListener.node, with NET_RAW (the HCI socket) and
+NET_ADMIN (bringing the adapter up) and nothing else. One replica, recreated: two listeners would run each press twice.
+*/ -}}
+{{- with .Values.buttonListener }}
+{{- if .boxAddress }}
+{{- $name := printf "%s-button-listener" $.Release.Name }}
+{{- $script := $.Files.Get "files/button-listener/listener.py" }}
+{{- $settings := dict "node" .node "hciDev" .hciDev "boxAddress" .boxAddress "outputs" .outputs "minCounter" .minCounter }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    app: {{ $name }}
+data:
+  listener.py: |
+{{ $script | indent 4 }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}
+  labels:
+    app: {{ $name }}
+type: Opaque
+data:
+  key: {{ required "buttonListener.key (the box's AES key, hex) is required" .key | b64enc | quote }}
+  token: {{ required "buttonListener.token (its machine token) is required" .token | b64enc | quote }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}
+  labels:
+    app: {{ $name }}
+  annotations:
+    # The last counter run: losing it would let old frames run again. Survives `helm uninstall`.
+    "helm.sh/resource-policy": keep
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- with .persistence.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .persistence.size }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    app: {{ $name }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: {{ $name }}
+  template:
+    metadata:
+      labels:
+        app: {{ $name }}
+      annotations:
+        checksum/script: {{ $script | sha256sum }}
+        checksum/settings: {{ toJson $settings | sha256sum }}
+        checksum/secret: {{ printf "%s/%s" .key .token | sha256sum }}
+    spec:
+      hostNetwork: true
+      # On the host network the pod still resolves the release's Service by name.
+      dnsPolicy: ClusterFirstWithHostNet
+      nodeSelector:
+        kubernetes.io/hostname: {{ required "buttonListener.node is required" .node | quote }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 10
+      containers:
+        - name: button-listener
+          image: {{ .image | quote }}
+          command: ["python", "/app/listener.py"]
+          env:
+            - name: HCI_DEV
+              value: {{ .hciDev | int64 | quote }}
+            - name: BOX_ADDRESS
+              value: {{ .boxAddress | quote }}
+            - name: OUTPUTS
+              value: {{ toJson (.outputs | default dict) | quote }}
+            - name: MIN_COUNTER
+              value: {{ .minCounter | int64 | quote }}
+            - name: STATE_FILE
+              value: /data/state.json
+            - name: KEY_FILE
+              value: /secrets/key
+            - name: TOKEN_FILE
+              value: /secrets/token
+            - name: WEBKVM_API
+              value: {{ printf "http://%s.%s.svc.cluster.local:%v" $.Release.Name $.Release.Namespace $.Values.service.port | quote }}
+            - name: PYTHONUNBUFFERED
+              value: "1"
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+          securityContext:
+            # Root without privilege: the HCI socket checks the capabilities of a root process.
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop: ["ALL"]
+              add: ["NET_RAW", "NET_ADMIN"]
+          resources:
+            {{- toYaml .resources | nindent 12 }}
+          volumeMounts:
+            - name: script
+              mountPath: /app
+              readOnly: true
+            - name: secrets
+              mountPath: /secrets
+              readOnly: true
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: script
+          configMap:
+            name: {{ $name }}
+        - name: secrets
+          secret:
+            secretName: {{ $name }}
+            defaultMode: 0400
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ $name }}
+{{- end }}
+{{- end }}
