@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Dependency updates for an Olve.WebKVM (the olve-api template default, plus the firmware). Renovate (self-hosted, nightly) opens a pull request per update or group; once its 3-day minimum release age has passed and every check on it is green (olve/ci from .pipelines/ci.ts), Renovate merges it itself on a later run, majors included. A pull request with a red check stays open as a blocker to fix.",
+  "description": "Dependency updates for an Olve.WebKVM (the olve-api template default, plus the firmware). Renovate (self-hosted, nightly) opens a pull request per update or group; once its 3-day minimum release age has passed and every check on it is green (olve/ci from .pipelines/ci.ts), Renovate labels it olve-queue on a later run, majors included, and Olve.Pipelines' merge queue tests it on the latest main and merges it. A pull request with a red check stays open as a blocker to fix.",
   "extends": [
     "config:recommended"
   ],
@@ -8,9 +8,8 @@
   "prHourlyLimit": 0,
   "internalChecksFilter": "strict",
   "automerge": true,
-  "automergeType": "pr",
-  "platformAutomerge": false,
-  "automergeStrategy": "squash",
+  "automergeType": "label",
+  "automergeLabel": "olve-queue",
   "helm-values": {
     "managerFilePatterns": [
       "/(^|/)values-[^/]+\\.ya?ml$/"
