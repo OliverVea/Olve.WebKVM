@@ -217,6 +217,59 @@ export const PROD_DEVICES = config(
     .default(null),
 );
 
+export const BUTTON_BOX_KEY = secret(
+  'BUTTON_BOX_KEY',
+  "The button box's AES-128 key, 32 hex digits: the button listener checks the box's frames with it.",
+);
+export const BUTTON_LISTENER_TOKEN = secret(
+  'BUTTON_LISTENER_TOKEN',
+  "Machine token of prod (its Auth:Tokens:button-listener): the button listener asks prod's switches to change with it.",
+);
+
+// The button listener on prod (src/deploy/helm/templates/button-listener.yaml): the host's Bluetooth hears the button
+// box, and the listener switches through prod's API. One adapter, one listener: beta gets none.
+export const BUTTON_LISTENER = config(
+  'buttonListener',
+  'The button listener on prod: the node whose Bluetooth hears the box, the box, and which switch each output slot names. Unset = no listener.',
+  z
+    .object({
+      node: z
+        .string()
+        .describe(
+          'The node (kubernetes.io/hostname) whose Bluetooth adapter the listener uses.',
+        ),
+      hciDev: z
+        .number()
+        .int()
+        .min(0)
+        .default(0)
+        .describe("The adapter's index: 0 = hci0."),
+      boxAddress: z
+        .string()
+        .regex(/^[0-9A-F]{2}(:[0-9A-F]{2}){5}$/)
+        .describe("The box's BLE address, XX:XX:XX:XX:XX:XX."),
+      outputs: z
+        .record(z.string(), z.string().nullable())
+        .default({})
+        .describe(
+          'Output slot ("1" to "4") → switch key, or null for none. A slot without a switch logs "no switch".',
+        ),
+      minCounter: z
+        .number()
+        .int()
+        .min(0)
+        .default(0)
+        .describe(
+          'The lowest frame counter that may run, under the counter the listener keeps: set it to the last counter run elsewhere when the listener moves.',
+        ),
+      key: secretRef(BUTTON_BOX_KEY),
+      token: secretRef(BUTTON_LISTENER_TOKEN),
+    })
+    // null, not undefined, when unset: an undefined entry isn't delivered to the deploy step.
+    .nullable()
+    .default(null),
+);
+
 export const AUTH = config('auth', 'How users sign in to the deployed service.', Auth);
 
 const stageOverrides = {

@@ -400,14 +400,18 @@ with `pl dev describe`.
 3. `deploy-prod` (`apps`) → `prod-test`: read-only smoke test (`/health`, `/api/auth-config`,
    the SPA, the `wkvm` install scripts and download, and an anonymous read and write of the switch API and an
    anonymous `/device/link` answering 401). Then `prod-devices` (`.pipelines/devices.ts`; skipped while
-   `prodDevices` is unset): every update there restarts a switch's XIAO.
+   `prodDevices` is unset): every update there restarts a switch's XIAO. With the config's `buttonListener` set,
+   `deploy-prod` also deploys the button listener (`templates/button-listener.yaml`, `files/button-listener/`):
+   on the host network of `buttonListener.node`, whose Bluetooth hears the button box, with NET_RAW and NET_ADMIN
+   only, its last counter on its own volume (`minCounter` puts a floor under it when the listener moves), switching
+   through the release's Service with the `button-listener` machine token. Beta gets none: one adapter, one listener.
 
 A pull request gets `ci` (`.pipelines/ci.ts`): `source`, then `firmware-build` ∥ `test` ∥ `image-test` ∥
 `firmware-test`, deploying nothing; its result is the pull request's `olve/ci` status.
 
 Any failure stops the run before prod; `deployTo=beta` stops after beta. Secrets are by name only
 (`GITHUB_TOKEN`, `SSH_PRIVATE_KEY`, `BETA_TOKEN`, `DEX_GITHUB_SECRET_BETA`, `DEX_GITHUB_SECRET_PROD`,
-set with `pl secret set`). The pipeline
+`PROD_DEVICE_TOKEN`, `BUTTON_BOX_KEY`, `BUTTON_LISTENER_TOKEN`, set with `pl secret set`). The pipeline
 pins the SDK to an exact version, with no lockfile; Renovate moves the pin.
 
 ### Pull requests and Renovate
