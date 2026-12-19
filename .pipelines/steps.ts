@@ -28,14 +28,14 @@ export const test = implement(
   step({
     name: 'test',
     description:
-      "Runs `tools/check.sh --full`: the contract and TS client, formatting, the frontend's lint and build, the pipeline's types, the .NET build, then the unit and in-process API tests and the frontend's tests.",
+      "Runs `tools/check.sh --full`: the contract and TS client, formatting, the frontend's lint and build, the pipeline's types, the button listener's tests, the .NET build, then the unit and in-process API tests and the frontend's tests.",
     image: DOTNET_SDK_IMAGE,
     input: { source: Source },
     timeoutSeconds: 1800,
   }),
   async ({ source }, ctx) => {
     const tree = await ctx.files.fetch(source.tree);
-    await installBun(ctx);
+    await installBun(ctx, 'python3');
     await ctx.exec(['bash', 'tools/check.sh', '--full'], { cwd: tree, env: DOTNET_ENV });
     ctx.log('checks passed');
   },

@@ -248,7 +248,7 @@ Where each test runs in the pipeline (Deploy), and how long it took in `pl dev r
 
 | Stage | Step | What runs | Time | Needs |
 |---|---|---|---|---|
-| 2 | `test` | `tools/check.sh --full`: the contract, formatting, lint, the build, the unit tests, the API tests in process, the frontend's tests | 45 s | |
+| 2 | `test` | `tools/check.sh --full`: the contract, formatting, lint, the button listener's tests, the build, the unit tests, the API tests in process, the frontend's tests | 45 s | |
 | 2 | `image-test` | `tools/api-image.sh --native`: the API tests against the AOT binary, on the InMemory driver (presses, fake devices) and the ESPHome driver (fake XIAOs), then the `wkvm` scenarios against the InMemory app | 1.5 min | |
 | 2 | `firmware-build` | `tools/firmware-build.sh`: the firmware image and its `-next` twin, or both from the registry when their version was built before | 70 s warm on the build machine; cold in a pod, longer | |
 | 2 | `firmware-test` | `tools/firmware-test.sh`: the firmware's host tests | 45 s | `firmware/` in the tree, else skipped |
@@ -268,6 +268,8 @@ A pull request's `ci` runs stage 2 without `build`. Where a new test goes:
 - **Firmware logic:** a test in `firmware/protocol` (Firmware).
 - **A `wkvm` command:** a unit test in `src/cli/tests`, and a scenario in `src/cli/scenarios/features` for what a
   user sees (CLI).
+- **The button listener:** a test in `src/deploy/helm/files/button-listener/test_listener.py` (Python's unittest,
+  no packages; the chart leaves it out): packets in, log lines and the state file out.
 
 `dotnet test` runs the unit tests and the API tests in-process (`dotnet test -p:RunApiTests=false` for
 unit tests only). The API tests (`ApiTarget`) run against any server when `API_BASE_URL` is set:
@@ -405,6 +407,9 @@ with `pl dev describe`.
    on the host network of `buttonListener.node`, whose Bluetooth hears the button box, with NET_RAW and NET_ADMIN
    only, its last counter on its own volume (`minCounter` puts a floor under it when the listener moves), switching
    through the release's Service with the `button-listener` machine token. Beta gets none: one adapter, one listener.
+   The counter is kept with the ID of the key it was run under (the first 4 bytes of AES-128 of 16 zero bytes under
+   the key, logged at start), so a new `BUTTON_BOX_KEY` starts again from `minCounter`. A malformed advert is
+   skipped with a `bad advert` line, at most one a minute with a count.
 
 A pull request gets `ci` (`.pipelines/ci.ts`): `source`, then `firmware-build` ∥ `test` ∥ `image-test` ∥
 `firmware-test`, deploying nothing; its result is the pull request's `olve/ci` status.

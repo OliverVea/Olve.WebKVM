@@ -6,11 +6,11 @@ Settings from the environment (templates/button-listener.yaml):
   BOX_ADDRESS    the box's BLE address, XX:XX:XX:XX:XX:XX
   OUTPUTS        JSON: output slot "1".."4" -> switch key or null
   MIN_COUNTER    the lowest counter that may run (a floor under the state file)
-  STATE_FILE     where the last counter run is kept
+  STATE_FILE     where the last counter run is kept, with the ID of the key it belongs to
   KEY_FILE       the box's AES-128 key, 32 hex digits
   TOKEN_FILE     WebKVM machine token
   WEBKVM_API     WebKVM's base URL; empty = a dry run that only logs (bench use)
-Logs: one JSON object per line on stdout. The key and the token are never logged.
+Logs: one JSON object per line on stdout. The key and the token are never logged; the key ID is.
 """
 
 import fcntl
@@ -30,6 +30,7 @@ HCI_FILTER = 2
 HCI_TIME_STAMP = 3
 HCIDEVUP = 0x400448C9
 COPY_WINDOW_S = 1.0
+BAD_ADVERT_WINDOW_S = 60.0
 
 
 # ---- AES-128 (encryption only, as CCM needs) and AES-CCM verification --------------------------------------------
@@ -169,12 +170,19 @@ class Hci:
             raise OSError("LE Set Scan Enable failed: 0x%02x" % st)
 
 
+class BadAdvert(ValueError):
+    pass
+
+
 def adv_reports(pkt):
-    """LE Advertising Reports in an HCI event: (address as shown, rssi, data)."""
-    if len(pkt) < 4 or pkt[0] != 0x04 or pkt[1] != 0x3E or pkt[3] != 0x02:
+    """LE Advertising Reports in an HCI event: (address as shown, rssi, data). Raises BadAdvert at a report that runs
+    past the event; the reports after it can't be found."""
+    if len(pkt) < 5 or pkt[0] != 0x04 or pkt[1] != 0x3E or pkt[3] != 0x02:
         return
     i = 5
     for _ in range(pkt[4]):
+        if i + 9 > len(pkt) or i + 10 + pkt[i + 8] > len(pkt):
+            raise BadAdvert("report runs past the event")
         addr = pkt[i + 2 : i + 8][::-1]
         ln = pkt[i + 8]
         data = pkt[i + 9 : i + 9 + ln]
@@ -189,6 +197,8 @@ def manufacturer_data(data):
         ln = data[i]
         if ln == 0:
             return None
+        if i + 1 + ln > len(data):
+            raise BadAdvert("AD structure runs past the advert")
         if data[i + 1] == 0xFF:
             return data[i + 2 : i + 1 + ln]
         i += 1 + ln
@@ -267,20 +277,143 @@ def read_file(path):
         return f.read().strip()
 
 
+class Tally:
+    """A log line that may come often: the first at once, then a count of the rest once per window."""
+
+    def __init__(self, event, log, window_s=BAD_ADVERT_WINDOW_S):
+        self.event, self.log, self.window_s = event, log, window_s
+        self.since, self.count, self.latest = None, 0, {}
+
+    def add(self, now, **kv):
+        if self.since is None:
+            self.since = now
+            self.log(event=self.event, count=1, **kv)
+        else:
+            self.count += 1
+            self.latest = kv
+
+    def tick(self, now):
+        if self.since is None or now - self.since < self.window_s:
+            return
+        if self.count:
+            self.log(event=self.event, count=self.count, window_s=self.window_s, **self.latest)
+            self.since, self.count, self.latest = now, 0, {}
+        else:
+            self.since = None
+
+
+# ---- The last counter run, and the key it belongs to -------------------------------------------------------------
+
+
+def key_id(aes):
+    """The first 4 bytes of AES_k(0^128): names the key, safe to log."""
+    return aes.encrypt(bytes(16))[:4].hex()
+
+
+def save_state(path, counter, kid):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump({"counter": counter, "key_id": kid}, f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def load_state(path, kid, floor):
+    """(the last counter run, what the state file held). A counter belongs to the key it was run under: another key
+    starts again from the floor. A file from before key IDs belongs to the key in use; it gains the ID."""
+    try:
+        with open(path) as f:
+            saved = json.load(f)
+        counter = saved["counter"]
+        if not isinstance(counter, int):
+            raise ValueError
+    except (OSError, ValueError, KeyError, TypeError):
+        return floor, {"state": "missing", "saved_counter": None}
+    saved_kid = saved.get("key_id")
+    info = {"saved_counter": counter, "saved_key_id": saved_kid}
+    if saved_kid is None:
+        save_state(path, counter, kid)
+        return max(counter, floor), {**info, "state": "migrated"}
+    if saved_kid != kid:
+        # Not written until a frame runs: going back to the old key keeps its counter.
+        return floor, {**info, "state": "new key"}
+    return max(counter, floor), {**info, "state": "same key"}
+
+
+# ---- Frames ------------------------------------------------------------------------------------------------------
+
+
+class Listener:
+    def __init__(self, aes, box, last, state_file, webkvm, log=emit):
+        self.aes, self.box, self.last, self.state_file, self.webkvm, self.log = aes, box, last, state_file, webkvm, log
+        self.kid = key_id(aes)
+        self.copies = {}  # counter -> [first ts, count, rssis]
+        self.bad = Tally("bad advert", log)
+
+    def packet(self, pkt, ts, now):
+        for ctr in [c for c, v in self.copies.items() if now - v[0] > COPY_WINDOW_S]:
+            _, n, rssis = self.copies.pop(ctr)
+            self.log(event="burst", counter=ctr, copies=n, rssi_min=min(rssis), rssi_max=max(rssis),
+                     rssi_avg=round(sum(rssis) / n, 1))
+        self.bad.tick(now)
+        if pkt is None:
+            return
+        try:
+            for addr, rssi, data in adv_reports(pkt):
+                try:
+                    self.report(addr, rssi, data, ts)
+                except (ValueError, IndexError, struct.error) as e:
+                    self.bad.add(now, address=addr.hex(":").upper(), reason=str(e) or type(e).__name__)
+        except BadAdvert as e:
+            self.bad.add(now, reason=str(e))
+
+    def report(self, addr, rssi, data, ts):
+        md = manufacturer_data(data)
+        if not md or len(md) != 20 or md[:4] != b"\xff\xffWK":
+            return
+        if addr != self.box:
+            self.log(event="unknown box", address=addr.hex(":").upper(), rssi=rssi)
+            return
+        version, ctr = md[4], struct.unpack_from("<I", md, 5)[0]
+        if ctr in self.copies:
+            self.copies[ctr][1] += 1
+            self.copies[ctr][2].append(rssi)
+            return
+        if version != 1:
+            self.log(event="bad version", version=version)
+            return
+        plain = ccm_open(self.aes, self.box + struct.pack("<I", ctr) + bytes([version]) + b"WK", md[:9], md[9:])
+        if plain is None:
+            self.log(event="bad mic", counter=ctr, rssi=rssi)
+            return
+        self.copies[ctr] = [ts, 1, [rssi]]
+        output, inp, _cell = plain
+        if ctr <= self.last:
+            self.log(event="replay", counter=ctr, last=self.last, rssi=rssi)
+            return
+        self.last = ctr
+        save_state(self.state_file, ctr, self.kid)
+        frame = dict(event="frame", hci_ts=round(ts, 6), counter=ctr, output=output, input=inp, rssi=rssi)
+        if self.webkvm is None:
+            self.log(**frame, action="dry run")
+            return
+        try:
+            self.log(**frame, action=self.webkvm.act(output, inp))
+        except Exception as e:  # a failed call must not stop the listener
+            self.log(**frame, action={"result": "error", "error": str(e)[:200]})
+
+
 def main():
     _self_test()
     env = os.environ
     aes = Aes128(bytes.fromhex(read_file(env["KEY_FILE"])))
+    kid = key_id(aes)
     box_text = env["BOX_ADDRESS"].upper()
     box = bytes.fromhex(box_text.replace(":", ""))
     state_file = env["STATE_FILE"]
     floor = int(env.get("MIN_COUNTER", "0"))
-    try:
-        with open(state_file) as f:
-            saved = json.load(f)["counter"]
-    except (OSError, ValueError, KeyError):
-        saved = 0
-    last = max(saved, floor)
+    last, saved = load_state(state_file, kid, floor)
     webkvm = None
     if env.get("WEBKVM_API"):
         webkvm = WebKvm(env["WEBKVM_API"], read_file(env["TOKEN_FILE"]), json.loads(env.get("OUTPUTS", "{}")))
@@ -297,57 +430,13 @@ def main():
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     hci.scan(True)
-    emit(event="start", box=box_text, last_counter=last, saved_counter=saved, min_counter=floor, target=webkvm.url if webkvm else "dry run")
+    emit(event="start", box=box_text, key_id=kid, last_counter=last, min_counter=floor, **saved,
+         target=webkvm.url if webkvm else "dry run")
 
-    copies = {}  # counter -> [first ts, count, rssis]
+    listener = Listener(aes, box, last, state_file, webkvm)
     while True:
         pkt, ts = hci.recv()
-        now = time.time()
-        for ctr in [c for c, v in copies.items() if now - v[0] > COPY_WINDOW_S]:
-            _, n, rssis = copies.pop(ctr)
-            emit(event="burst", counter=ctr, copies=n, rssi_min=min(rssis), rssi_max=max(rssis),
-                 rssi_avg=round(sum(rssis) / n, 1))
-        if pkt is None:
-            continue
-        for addr, rssi, data in adv_reports(pkt):
-            md = manufacturer_data(data)
-            if not md or len(md) != 20 or md[:4] != b"\xff\xffWK":
-                continue
-            if addr != box:
-                emit(event="unknown box", address=addr.hex(":").upper(), rssi=rssi)
-                continue
-            version, ctr = md[4], struct.unpack_from("<I", md, 5)[0]
-            if ctr in copies:
-                copies[ctr][1] += 1
-                copies[ctr][2].append(rssi)
-                continue
-            if version != 1:
-                emit(event="bad version", version=version)
-                continue
-            plain = ccm_open(aes, box + struct.pack("<I", ctr) + bytes([version]) + b"WK", md[:9], md[9:])
-            if plain is None:
-                emit(event="bad mic", counter=ctr, rssi=rssi)
-                continue
-            copies[ctr] = [ts, 1, [rssi]]
-            output, inp, _cell = plain
-            if ctr <= last:
-                emit(event="replay", counter=ctr, last=last, rssi=rssi)
-                continue
-            last = ctr
-            tmp = state_file + ".tmp"
-            with open(tmp, "w") as f:
-                json.dump({"counter": last}, f)
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp, state_file)
-            frame = dict(event="frame", hci_ts=round(ts, 6), counter=ctr, output=output, input=inp, rssi=rssi)
-            if webkvm is None:
-                emit(**frame, action="dry run")
-                continue
-            try:
-                emit(**frame, action=webkvm.act(output, inp))
-            except Exception as e:  # a failed call must not stop the listener
-                emit(**frame, action={"result": "error", "error": str(e)[:200]})
+        listener.packet(pkt, ts, time.time())
 
 
 if __name__ == "__main__":

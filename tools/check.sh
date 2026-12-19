@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # What the pipeline's test step checks: the contract, formatting, the frontend, the wkvm CLI, the
-# pipeline definition, the screenshot harness and the .NET build.
+# pipeline definition, the screenshot harness, the button listener's tests and the .NET build.
 #
 #   tools/check.sh            every check
 #   tools/check.sh --full     every check, the tests and the template-parity report (what the
@@ -24,7 +24,7 @@ if [[ "$mode" == "--hook" ]]; then
   trap 'exit 2' ERR
 fi
 
-declare -A want=([backend]=1 [frontend]=1 [cli]=1 [pipeline]=1 [screenshots]=1)
+declare -A want=([backend]=1 [frontend]=1 [cli]=1 [pipeline]=1 [screenshots]=1 [listener]=1)
 if [[ "$mode" == "--changed" || "$mode" == "--hook" ]]; then
   base=$(git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null || echo origin/main)
   want=()
@@ -36,7 +36,8 @@ if [[ "$mode" == "--changed" || "$mode" == "--hook" ]]; then
       src/cli/*) want[cli]=1 ;;
       .pipelines/*) want[pipeline]=1 ;;
       tools/screenshots/* | tools/screenshots.sh) want[screenshots]=1 ;;
-      *) want=([backend]=1 [frontend]=1 [cli]=1 [pipeline]=1 [screenshots]=1) ;;
+      src/deploy/helm/files/button-listener/*) want[listener]=1 ;;
+      *) want=([backend]=1 [frontend]=1 [cli]=1 [pipeline]=1 [screenshots]=1 [listener]=1) ;;
     esac
   done < <({ git diff --name-only "$base" --; git ls-files --others --exclude-standard; } | sort -u)
   if [[ ${#want[@]} == 0 ]]; then
@@ -86,6 +87,11 @@ if has cli; then
   step "cli"
   # The scenarios skip here (no server): tools/api-image.sh and beta-test run them.
   (cd src/cli && deps && bun run format:check && bun run typecheck && bun test)
+fi
+
+if has listener; then
+  step "button listener"
+  python3 -B -m unittest discover -s src/deploy/helm/files/button-listener
 fi
 
 if has backend; then
