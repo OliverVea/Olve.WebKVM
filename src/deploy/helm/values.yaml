@@ -151,7 +151,7 @@ virtualXiao:
   linkHost: ""
   # The firmware's builder image (FIRMWARE_BUILDER_IMAGE in .pipelines/lib/toolchain.ts): its Python has what the
   # setup and the NVS image need.
-  image: "espressif/idf:v5.5.6@sha256:851f136a2c09cf17c13e952b9975606d7d1050be1480b1fd82c7ea4bce78cfb3"
+  image: "espressif/idf:v6.1.1@sha256:e5b767c64fdfdf427aa14cc7aaa15d24caf2f22c78241c5a3ed18150cfa7f05c"
   # esp-emu, as firmware-emu pins it (EMULATOR in .pipelines/firmware.ts): downloaded once onto the volume.
   emulator:
     url: https://github.com/espressif/esp-emulator/releases/download/v1.5.0/esp-emu-1.5.0-x86_64-unknown-linux-gnu.tar.gz
