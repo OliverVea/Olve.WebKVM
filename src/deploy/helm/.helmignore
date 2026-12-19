@@ -1,0 +1,3 @@
+# The button listener's tests (tools/check.sh) stay out of the chart.
+files/button-listener/test_*.py
+__pycache__/

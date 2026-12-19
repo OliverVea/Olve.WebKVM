@@ -119,7 +119,8 @@ buttonListener:
   hciDev: 0
   # Output slot ("1" to "4") -> switch key; a slot without one logs "no switch".
   outputs: {}
-  # The lowest frame counter that may run, under the one the listener keeps on its volume.
+  # The lowest frame counter that may run, under the one the listener keeps on its volume. That one belongs to the key
+  # it was run under: with a new key the listener starts again from minCounter.
   minCounter: 0
   # The box's AES-128 key (32 hex digits) and the listener's machine token, both in plain text; the chart renders
   # them as a Secret.
