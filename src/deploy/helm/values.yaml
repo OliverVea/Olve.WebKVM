@@ -42,7 +42,7 @@ auth: {}
 dex:
   # v2.45.1, not v2.46.x: v2.46.0 and v2.46.1 hang the token endpoint on the second refresh with sqlite
   # storage (dexidp/dex#5017).
-  image: "dexidp/dex:v2.45.1"
+  image: "dexidp/dex:v2.46.1"
   # How long a signed-in token stays valid (a Go duration; Dex's own default is 24h).
   tokenLifetime: 168h
   # github: { clientId: <Client ID>, clientSecret: <client secret> }
