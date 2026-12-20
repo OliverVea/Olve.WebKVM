@@ -1,6 +1,6 @@
 # The contracts: the API's C# surface, OpenAPI document and TS client, and the device contract's C# records and
 # JSON Schema, all under /repo/artifacts.
-FROM oven/bun:1.4.3 AS spec
+FROM oven/bun:1.4.5 AS spec
 WORKDIR /repo/src/spec
 COPY src/spec/ ./
 RUN bun install --frozen-lockfile
@@ -8,7 +8,7 @@ RUN bun run build
 
 # The SPA (src/frontend/dist); it ships as static files in the app's wwwroot.
 # DELETE-WITH-THE-FRONTEND: this stage and the wwwroot COPY below.
-FROM oven/bun:1.4.3 AS frontend
+FROM oven/bun:1.4.5 AS frontend
 WORKDIR /repo/src/frontend
 COPY src/frontend/package.json src/frontend/bun.lock ./
 RUN bun install --frozen-lockfile
@@ -19,7 +19,7 @@ RUN bun run build
 # wkvm and olve (the shared sign-in, the @olivervea/olve-session package wkvm pins), one binary each per platform, served at
 # /download/<asset> by this image (Distribution/). VERSION is the pipeline run's version (the build
 # step's versionArg); a local build reports `image`, source `dev`.
-FROM oven/bun:1.4.3 AS cli
+FROM oven/bun:1.4.5 AS cli
 WORKDIR /repo/src/cli
 COPY src/cli/package.json src/cli/bun.lock ./
 RUN bun install --frozen-lockfile
@@ -35,7 +35,7 @@ RUN for target in linux-x64 linux-arm64 darwin-arm64 darwin-x64 windows-x64; do 
     done
 
 # An exact SDK tag, the same as the pipeline's (.pipelines/lib/toolchain.ts).
-FROM mcr.microsoft.com/dotnet/sdk:11.0.100-resolute AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0.101-resolute AS build
 RUN apt-get update && apt-get install -y clang zlib1g-dev
 WORKDIR /src
 

@@ -142,7 +142,7 @@ export const prodTest = implement(
     name: 'prod-test',
     description:
       'Read-only smoke test of prod: health, the auth config, the SPA, the wkvm download and install scripts, that the switch API needs a token and that the device link needs a device credential.',
-    image: 'alpine:3.22',
+    image: 'alpine:3.25',
     input: { release: HelmRelease },
     timeoutSeconds: 180,
   }),
