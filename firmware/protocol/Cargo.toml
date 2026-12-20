@@ -20,4 +20,4 @@ typify = "0.10.2"
 schemars = "0.8.22"
 serde_json = "1"
 syn = { version = "3", features = ["full"] }
-prettyplease = "0.2"
+prettyplease = "0.3"
