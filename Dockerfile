@@ -35,7 +35,7 @@ RUN for target in linux-x64 linux-arm64 darwin-arm64 darwin-x64 windows-x64; do 
     done
 
 # An exact SDK tag, the same as the pipeline's (.pipelines/lib/toolchain.ts).
-FROM mcr.microsoft.com/dotnet/sdk:11.0.100-resolute AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0.101-resolute AS build
 RUN apt-get update && apt-get install -y clang zlib1g-dev
 WORKDIR /src
 

@@ -17,7 +17,7 @@ use aes_gcm::{Aes256Gcm, Nonce};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use hkdf::Hkdf;
-use p256::elliptic_curve::sec1::ToEncodedPoint;
+use p256::elliptic_curve::sec1::ToSec1Point;
 use sha2::{Digest, Sha256};
 
 pub const PUBLIC_KEY_LEN: usize = 65;
@@ -162,7 +162,7 @@ impl DeviceExchange {
     /// `secret` and `nonce` are random bytes.
     pub fn new(secret: [u8; 32], nonce: [u8; NONCE_LEN]) -> Result<Self, CryptoError> {
         let secret = p256::SecretKey::from_slice(&secret).map_err(|_| CryptoError::BadSecret)?;
-        let point = secret.public_key().to_encoded_point(false);
+        let point = secret.public_key().to_sec1_point(false);
         let public: [u8; PUBLIC_KEY_LEN] =
             point.as_bytes().try_into().map_err(|_| CryptoError::BadLength("public key"))?;
         Ok(Self { secret, public, nonce })
