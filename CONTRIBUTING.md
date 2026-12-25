@@ -424,8 +424,9 @@ pins the SDK to an exact version, with no lockfile; Renovate moves the pin.
 
 - **CI** (`ci`, above) runs only for authors in Olve.Pipelines' `ci.authors` config (the owner and
   `olve-renovate[bot]`).
-- **Renovate** (self-hosted, a nightly run as the GitHub App `olve-renovate`) works on repos with a
-  `renovate.json`. It proposes every update after a 3-day minimum release age: one pull request for
+- **Renovate** (self-hosted, an hourly run as the GitHub App `olve-renovate`) works on repos with a
+  `renovate.json`. It proposes every update after a 3-day minimum release age, opening pull requests
+  only on Mondays and Thursdays, 00:00-03:59 UTC (security updates at any time): one pull request for
   all minor and patch bumps, one per major, and groups that move together (the bun image, the bun
   the pipeline installs and `@types/bun`; the .NET images and `global.json`; `@typespec/*`; the C#
   TypeSpec emitter and `Olve.TypeSpec`). It also reads image strings in `.pipelines/**/*.ts` and
@@ -433,7 +434,7 @@ pins the SDK to an exact version, with no lockfile; Renovate moves the pin.
   Only what it can't look up is left out: images by `latest`, by no tag or by a hash, and the Rust
   nightly in `firmware/rust-toolchain.toml` (no datasource), which moves by hand.
 - **Auto-merge.** Once every check is green, majors included, Renovate labels its pull request
-  `olve-queue` on a later run, and Olve.Pipelines' merge queue tests it on the latest `main` and merges
+  `olve-queue` on any later run, whatever the day, and Olve.Pipelines' merge queue tests it on the latest `main` and merges
   it (rebase), so a night's updates can't break `main` together. Dex too, in its own pull request: the chart's bundled Dex isn't deployed here
   (sign-in goes through the central Dex). The label, not GitHub auto-merge, asks for the queue, because private repos
   on the current plan can't use auto-merge. A pull request with a red check stays open: that is a blocker to fix,
