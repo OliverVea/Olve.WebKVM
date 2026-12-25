@@ -28,7 +28,7 @@ export const AOT_PACKAGES = ['clang', 'zlib1g-dev'];
  * reference is part of the firmware's version (tools/firmware-version.sh), so a new builder builds new firmware.
  */
 export const FIRMWARE_BUILDER_IMAGE =
-  'espressif/idf:v5.5.6@sha256:851f136a2c09cf17c13e952b9975606d7d1050be1480b1fd82c7ea4bce78cfb3';
+  'espressif/idf:v6.1.1@sha256:e5b767c64fdfdf427aa14cc7aaa15d24caf2f22c78241c5a3ed18150cfa7f05c';
 
 /** rustup for the firmware's host tests; firmware/rust-toolchain.toml then installs its pinned nightly. */
 export const RUST_IMAGE = 'rust:1.100.0-slim-trixie';
