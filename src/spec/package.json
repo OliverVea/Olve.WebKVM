@@ -20,6 +20,6 @@
     "@typespec/openapi3": "1.17.0",
     "@typespec/sse": "0.86.0",
     "@typespec/streams": "0.86.0",
-    "typescript": "5.9.3"
+    "typescript": "7.1.2"
   }
 }
